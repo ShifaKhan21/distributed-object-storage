@@ -1,0 +1,73 @@
+package com.objectstorage.identity;
+
+import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.util.Objects;
+
+/**
+ * Minimal identity application service for internal user persistence.
+ *
+ * Authentication (login/logout/Argon2id hashing) is not implemented yet.
+ * {@link #createUser} requires an active outer transaction ({@code MANDATORY}) so callers
+ * cannot accidentally persist a user without its mandatory 1:1 storage quota record.
+ */
+@Service
+public class AuthService {
+
+    private static final String PG_UNIQUE_VIOLATION = "23505";
+    private static final String USERS_EMAIL_UNIQUE_CONSTRAINT = "uq_users_email";
+
+    private final UserRepository userRepository;
+    private final Clock clock;
+
+    AuthService(UserRepository userRepository, Clock clock) {
+        this.userRepository = Objects.requireNonNull(userRepository, "userRepository must not be null");
+        this.clock = Objects.requireNonNull(clock, "clock must not be null");
+    }
+
+    /**
+     * Persists a new {@code ACTIVE} user inside an existing transaction and flushes immediately
+     * so {@code uq_users_email} conflicts fail fast before quota initialization runs.
+     *
+     * Note on flush cost: registration is low-volume compared to file I/O; one intentional flush
+     * adds a small round-trip in exchange for clear fail-fast duplicate-email translation inside
+     * the identity module. Unrelated integrity violations are rethrown untouched.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public RegisteredUser createUser(String rawEmail, EncodedPassword encodedPassword) {
+        Objects.requireNonNull(encodedPassword, "encodedPassword must not be null");
+        UserEntity user = UserEntity.createActive(rawEmail, encodedPassword.value(), clock.instant());
+        try {
+            UserEntity saved = userRepository.saveAndFlush(user);
+            return new RegisteredUser(
+                    saved.getUserId(),
+                    saved.getEmail(),
+                    saved.getAccountStatus().name(),
+                    saved.getCreatedAt()
+            );
+        } catch (DataIntegrityViolationException ex) {
+            if (isDuplicateEmailViolation(ex)) {
+                throw new DuplicateEmailException(ex);
+            }
+            throw ex;
+        }
+    }
+
+    private static boolean isDuplicateEmailViolation(Throwable ex) {
+        Throwable cur = ex;
+        while (cur != null) {
+            if (cur instanceof ConstraintViolationException cve
+                    && PG_UNIQUE_VIOLATION.equals(cve.getSQLState())
+                    && USERS_EMAIL_UNIQUE_CONSTRAINT.equals(cve.getConstraintName())) {
+                return true;
+            }
+            cur = cur.getCause();
+        }
+        return false;
+    }
+}

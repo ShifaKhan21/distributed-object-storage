@@ -16,6 +16,8 @@ interface UserRepository extends Repository<UserEntity, UUID> {
 
     UserEntity save(UserEntity user);
 
+    UserEntity saveAndFlush(UserEntity user);
+
     Optional<UserEntity> findById(UUID userId);
 
     /**
