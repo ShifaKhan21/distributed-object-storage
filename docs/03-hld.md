@@ -12,6 +12,8 @@
 | [Part 02 — Core File Flows](hld/01-core-file-flows.md) | Simple upload, streaming, downloads, listing, failures `F-01`–`F-14`, recovery, idempotency, consistency | `4` |
 | [Part 03 — Multipart & Resumable Uploads](hld/02-multipart-uploads.md) | Initiation, proxied/direct parts, resume, completion manifest, state machine, retries, compatibility checklist | `6` |
 | [Part 04 — Security, Auth & Sharing](hld/03-security-sharing.md) | Spring Session JDBC, Argon2id, ownership authz, revocable sharing links, account recovery, OWASP controls | `2` |
+| [Part 05 — File Lifecycle, Versioning & Quotas](hld/04-file-lifecycle.md) | Lifecycle states, `V1`–`V6` versioning, `7d` recycle bin, quota accounting, locking, durable purge/cleanup | `3` |
+| [Part 06 — Reliability, Scalability & Deployment](hld/05-reliability-deployment.md) | Topologies, fault tolerance, scaling triggers, observability, backups (RPO/RTO), testing strategy, HLD review | `1` |
 
 **Contents (Part 01):** [1. Overview](#1-architecture-overview) · [2. Drivers](#2-architectural-drivers) · [3. Style Selection](#3-architecture-style-selection) · [4. Context Diagram](#4-system-context-diagram) · [5. Container Architecture](#5-container-level-architecture-c4-inspired) · [6. Backend Modules](#6-backend-module-architecture) · [7. Data Ownership](#7-data-ownership-multipart-state--reconciliation) · [8. Durable Workflows](#8-durable-workflows--delivery-semantics) · [9. Control & Data Plane](#9-control-plane-and-data-plane) · [10. Decisions](#10-key-architectural-decisions--finalized-rd-01rd-05) · [11. Validation & Risks](#11-validation-summary--remaining-risks)
 
