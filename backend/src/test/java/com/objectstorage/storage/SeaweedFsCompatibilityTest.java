@@ -6,19 +6,11 @@ import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.utility.DockerImageName;
-import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
-import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.core.ResponseInputStream;
-import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration;
 import software.amazon.awssdk.core.sync.RequestBody;
-import software.amazon.awssdk.http.apache5.Apache5HttpClient;
-import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
-import software.amazon.awssdk.services.s3.S3Configuration;
 import software.amazon.awssdk.services.s3.model.CreateBucketRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectResponse;
@@ -34,14 +26,7 @@ import software.amazon.awssdk.services.s3.model.PutObjectResponse;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 
 import java.io.IOException;
-import java.net.URI;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.time.Duration;
-import java.util.HexFormat;
 import java.util.Map;
-import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -63,52 +48,24 @@ class SeaweedFsCompatibilityTest {
 
     private static final Logger log = LoggerFactory.getLogger(SeaweedFsCompatibilityTest.class);
 
-    private static final String SEAWEEDFS_IMAGE = "chrislusf/seaweedfs:4.58";
-    private static final int S3_PORT = 8333;
-    private static final Region TEST_REGION = Region.US_EAST_1;
-
     // Temporary test-only credentials generated per run (never logged).
-    private static final String TEST_ACCESS_KEY = "test-" + UUID.randomUUID().toString().replace("-", "");
-    private static final String TEST_SECRET_KEY = "secret-" + UUID.randomUUID().toString().replace("-", "");
+    private static final String TEST_ACCESS_KEY = SeaweedFsTestFixture.randomCredential("test");
+    private static final String TEST_SECRET_KEY = SeaweedFsTestFixture.randomCredential("secret");
 
     // Expose only the S3 API port on a dynamically assigned host port (no admin ports exposed).
     @Container
-    private static final GenericContainer<?> SEAWEEDFS = new GenericContainer<>(DockerImageName.parse(SEAWEEDFS_IMAGE))
-            .withCommand("mini", "-dir=/data", "-s3.port=" + S3_PORT)
-            .withEnv("AWS_ACCESS_KEY_ID", TEST_ACCESS_KEY)
-            .withEnv("AWS_SECRET_ACCESS_KEY", TEST_SECRET_KEY)
-            .withExposedPorts(S3_PORT)
-            .waitingFor(Wait.forHttp("/")
-                    .forPort(S3_PORT)
-                    .forStatusCodeMatching(code -> code == 200 || code == 403)
-                    .withStartupTimeout(Duration.ofSeconds(60)));
+    private static final GenericContainer<?> SEAWEEDFS =
+            SeaweedFsTestFixture.newSeaweedFsContainer(TEST_ACCESS_KEY, TEST_SECRET_KEY);
 
     private static S3Client s3Client;
 
     @BeforeAll
     static void setUpClient() {
-        URI endpoint = URI.create("http://" + SEAWEEDFS.getHost() + ":" + SEAWEEDFS.getMappedPort(S3_PORT));
-
-        // Default AWS SDK checksum behaviour is intentionally preserved for initial verification.
-        s3Client = S3Client.builder()
-                .endpointOverride(endpoint)
-                .region(TEST_REGION)
-                .credentialsProvider(StaticCredentialsProvider.create(
-                        AwsBasicCredentials.create(TEST_ACCESS_KEY, TEST_SECRET_KEY)))
-                .serviceConfiguration(S3Configuration.builder()
-                        .pathStyleAccessEnabled(true)
-                        .build())
-                .httpClientBuilder(Apache5HttpClient.builder()
-                        .connectionTimeout(Duration.ofSeconds(5))
-                        .socketTimeout(Duration.ofSeconds(10)))
-                .overrideConfiguration(ClientOverrideConfiguration.builder()
-                        .apiCallAttemptTimeout(Duration.ofSeconds(15))
-                        .apiCallTimeout(Duration.ofSeconds(30))
-                        .build())
-                .build();
+        s3Client = SeaweedFsTestFixture.newS3Client(SEAWEEDFS, TEST_ACCESS_KEY, TEST_SECRET_KEY);
 
         log.info("Initialized S3Client against SeaweedFS {} on mapped S3 port {}",
-                SEAWEEDFS_IMAGE, SEAWEEDFS.getMappedPort(S3_PORT));
+                SeaweedFsTestFixture.SEAWEEDFS_IMAGE,
+                SEAWEEDFS.getMappedPort(SeaweedFsTestFixture.S3_PORT));
     }
 
     @AfterAll
@@ -356,35 +313,22 @@ class SeaweedFsCompatibilityTest {
     }
 
     private static String uniqueBucketName() {
-        return "stage0a-" + UUID.randomUUID().toString().substring(0, 12);
+        return SeaweedFsTestFixture.uniqueBucketName("stage0a");
     }
 
     private static String uniqueObjectKey(String prefix) {
-        return prefix + "/" + UUID.randomUUID() + ".bin";
+        return SeaweedFsTestFixture.uniqueObjectKey(prefix);
     }
 
     private static byte[] deterministicPayload(String label, int sizeBytes) {
-        byte[] seed = (label + ":").getBytes(StandardCharsets.UTF_8);
-        byte[] bytes = new byte[sizeBytes];
-        for (int i = 0; i < sizeBytes; i++) {
-            bytes[i] = (byte) (seed[i % seed.length] ^ (i & 0xFF));
-        }
-        return bytes;
+        return SeaweedFsTestFixture.deterministicPayload(label, sizeBytes);
     }
 
     private static String sha256Hex(byte[] data) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            return HexFormat.of().formatHex(digest.digest(data));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 algorithm unavailable in JDK 21", e);
-        }
+        return SeaweedFsTestFixture.sha256Hex(data);
     }
 
     private static String extractErrorCode(S3Exception exception) {
-        if (exception.awsErrorDetails() == null || exception.awsErrorDetails().errorCode() == null) {
-            return "<none>";
-        }
-        return exception.awsErrorDetails().errorCode();
+        return SeaweedFsTestFixture.extractErrorCode(exception);
     }
 }
