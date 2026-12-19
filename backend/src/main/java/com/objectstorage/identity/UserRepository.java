@@ -1,0 +1,34 @@
+package com.objectstorage.identity;
+
+import org.springframework.data.repository.Repository;
+
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * Minimal persistence interface for {@link UserEntity}.
+ *
+ * Extends {@link Repository} instead of {@code JpaRepository} / {@code CrudRepository}
+ * so destructive bulk delete operations are not exposed unintentionally.
+ * Database unique constraint {@code uq_users_email} remains authoritative for uniqueness.
+ */
+interface UserRepository extends Repository<UserEntity, UUID> {
+
+    UserEntity save(UserEntity user);
+
+    Optional<UserEntity> findById(UUID userId);
+
+    /**
+     * Looks up a user by an already-normalized lowercase email.
+     */
+    Optional<UserEntity> findByEmail(String email);
+
+    /**
+     * UX convenience pre-check only; never rely on this alone for uniqueness under concurrency.
+     */
+    boolean existsByEmail(String email);
+
+    default Optional<UserEntity> findByEmailNormalized(String rawEmail) {
+        return findByEmail(UserEntity.normalizeEmail(rawEmail));
+    }
+}
