@@ -29,6 +29,12 @@ spring:
     locations: classpath:db/migration
     baseline-on-migrate: false
 
+  session:
+    timeout: ${SESSION_IDLE_TIMEOUT:24h}
+    jdbc:
+      initialize-schema: never
+      cleanup-cron: ${SESSION_CLEANUP_CRON:0 */15 * * * *}
+
 server:
   port: ${SERVER_PORT:8080}
 
