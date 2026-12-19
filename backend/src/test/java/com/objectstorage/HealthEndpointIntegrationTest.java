@@ -3,6 +3,7 @@ package com.objectstorage;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Import;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -15,10 +16,11 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Starts the embedded web server on a random port and verifies that Actuator exposes
- * only safe health status without sensitive details.
+ * Starts the embedded web server on a random port with a real PostgreSQL 17 container and
+ * verifies that Actuator exposes only safe health status without sensitive details.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Import(PostgresTestcontainerConfiguration.class)
 class HealthEndpointIntegrationTest {
 
     @LocalServerPort
