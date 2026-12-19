@@ -145,6 +145,7 @@ erDiagram
 | `duplicate_policy` | `TEXT` | No | — | `CHECK` (`KEEP_BOTH`, `NEW_VERSION`, `CANCEL`) | Chosen collision rule |
 | `declared_filename` | `TEXT` | No | — | Non-empty, length `CHECK` | Sanitized original filename |
 | `idempotency_key` | `TEXT` | No | — | **UNIQUE** `(owner_user_id, idempotency_key)` | User-scoped retry safety |
+| `request_fingerprint` | `TEXT` | No | — | 64-char hex `CHECK` | SHA-256 of normalized request metadata (detects key reuse with conflicting attrs) |
 | `session_state` | `TEXT` | No | `'INITIATING'` | `CHECK` (8 persistent HLD states) | Upload state machine |
 | `fencing_token` | `BIGINT` | No | `1` | `> 0` | Prevents stale worker commits |
 | `lease_expires_at` | `TIMESTAMPTZ` | Yes | `NULL` | — | Active worker lease expiry |
@@ -353,6 +354,7 @@ erDiagram
         text object_key UK
         bigint expected_size_bytes
         text idempotency_key
+        text request_fingerprint
         text session_state
         bigint fencing_token
         timestamptz lease_expires_at
