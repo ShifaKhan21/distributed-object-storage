@@ -30,7 +30,8 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class RegistrationCoordinatorTest {
 
-    private static final String DUMMY_HASH = "$argon2id$v=19$m=19456,t=2,p=1$synthetic-unit-hash-secret";
+    private static final String DUMMY_HASH =
+            "{argon2}$argon2id$v=19$m=19456,t=2,p=1$c3ludGhldGljc2FsdDE2Yg$c3ludGhldGljaGFzaDMyYnl0ZXNmb3J1bml0dGVzdHM";
     private static final long TWO_GIB = 2_147_483_648L;
     private static final Instant FIXED_TIME = Instant.parse("2026-12-20T04:00:00Z");
 

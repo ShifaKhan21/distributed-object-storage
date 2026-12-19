@@ -62,7 +62,8 @@ import static org.mockito.Mockito.doAnswer;
 class RegistrationIntegrationTest {
 
     private static final long TWO_GIB = 2_147_483_648L;
-    private static final String DUMMY_HASH = "$argon2id$v=19$m=19456,t=2,p=1$synthetic-registration-it-hash";
+    private static final String DUMMY_HASH =
+            "{argon2}$argon2id$v=19$m=19456,t=2,p=1$c3ludGhldGljc2FsdDE2Yg$c3ludGhldGljaGFzaDMyYnl0ZXNmb3JpdHRlc3RzaXQ";
 
     @Autowired
     private RegistrationCoordinator registrationCoordinator;
