@@ -107,16 +107,14 @@
             <scope>test</scope>
         </dependency>
 
-        <!-- AWS SDK for Java v2 S3 + HTTP client (kept test-scoped until storage module stage) -->
+        <!-- AWS SDK for Java v2 S3 + Apache 5 HTTP client (promoted from test scope in Prompt 60) -->
         <dependency>
             <groupId>software.amazon.awssdk</groupId>
             <artifactId>s3</artifactId>
-            <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>software.amazon.awssdk</groupId>
             <artifactId>apache5-client</artifactId>
-            <scope>test</scope>
         </dependency>
 
         <!-- Testcontainers 2.0.5 (version managed by Spring Boot 4.2.1 BOM) -->

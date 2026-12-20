@@ -109,6 +109,21 @@ class SecurityFoundationIntegrationTest {
     }
 
     @Test
+    void shouldEmitSecureProductionSessionCookieAttributesOnCsrfEndpoint() throws Exception {
+        HttpResponse<String> response = sendGet("/api/v1/auth/csrf", null);
+        assertEquals(200, response.statusCode());
+        String setCookie = response.headers().allValues("Set-Cookie").stream()
+                .filter(c -> c.startsWith("SESSION="))
+                .findFirst()
+                .orElse("");
+        assertFalse(setCookie.isEmpty(), "Expected SESSION Set-Cookie header");
+        assertTrue(setCookie.contains("HttpOnly"), "Cookie must include HttpOnly");
+        assertTrue(setCookie.contains("Secure"), "Production default cookie must include Secure");
+        assertTrue(setCookie.contains("SameSite=Lax"), "Cookie must include SameSite=Lax");
+        assertTrue(setCookie.contains("Path=/"), "Cookie must include Path=/");
+    }
+
+    @Test
     void shouldPreserveSpringSessionJdbcRepository() {
         assertInstanceOf(JdbcIndexedSessionRepository.class, sessionRepository);
     }

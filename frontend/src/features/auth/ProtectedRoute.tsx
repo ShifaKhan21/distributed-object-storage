@@ -1,0 +1,23 @@
+import { Navigate, Outlet, useLocation } from "react-router-dom";
+import { VaultoraLogo } from "@/components/VaultoraLogo";
+import { useAuth } from "./AuthContext";
+
+export function ProtectedRoute() {
+  const { status } = useAuth();
+  const location = useLocation();
+
+  if (status === "loading") {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-background">
+        <VaultoraLogo size="lg" />
+        <p className="text-sm text-muted-foreground">Checking your session…</p>
+      </div>
+    );
+  }
+
+  if (status === "unauthenticated") {
+    return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  }
+
+  return <Outlet />;
+}

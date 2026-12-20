@@ -8,6 +8,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
 
 /**
  * Minimal identity application service for internal user persistence.
@@ -48,6 +50,7 @@ public class AuthService {
                     saved.getUserId(),
                     saved.getEmail(),
                     saved.getAccountStatus().name(),
+                    saved.getRole().name(),
                     saved.getCreatedAt()
             );
         } catch (DataIntegrityViolationException ex) {
@@ -56,6 +59,33 @@ public class AuthService {
             }
             throw ex;
         }
+    }
+
+    @Transactional(readOnly = true)
+    public boolean isUserActive(UUID userId) {
+        Objects.requireNonNull(userId, "userId must not be null");
+        return userRepository.findAccountStatusByUserId(userId)
+                .map(status -> status == AccountStatus.ACTIVE)
+                .orElse(false);
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<UserRole> findActiveRole(UUID userId) {
+        Objects.requireNonNull(userId, "userId must not be null");
+        return userRepository.findActiveRoleByUserId(userId);
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<RegisteredUser> findActiveUserSummary(UUID userId) {
+        Objects.requireNonNull(userId, "userId must not be null");
+        return userRepository.findById(userId)
+                .filter(u -> u.getAccountStatus() == AccountStatus.ACTIVE)
+                .map(u -> new RegisteredUser(
+                        u.getUserId(),
+                        u.getEmail(),
+                        u.getAccountStatus().name(),
+                        u.getRole().name(),
+                        u.getCreatedAt()));
     }
 
     private static boolean isDuplicateEmailViolation(Throwable ex) {

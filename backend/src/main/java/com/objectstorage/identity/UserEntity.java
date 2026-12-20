@@ -50,6 +50,10 @@ class UserEntity implements Persistable<UUID> {
     @Column(name = "account_status", nullable = false)
     private AccountStatus accountStatus;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "role", nullable = false)
+    private UserRole role;
+
     @Column(name = "disabled_at")
     private Instant disabledAt;
 
@@ -75,6 +79,7 @@ class UserEntity implements Persistable<UUID> {
         this.email = email;
         this.passwordHash = passwordHash;
         this.accountStatus = AccountStatus.ACTIVE;
+        this.role = UserRole.USER;
         this.disabledAt = null;
         this.purgeAfter = null;
         this.createdAt = createdAt;
@@ -163,6 +168,7 @@ class UserEntity implements Persistable<UUID> {
             throw new IllegalStateException("Account recovery window has expired");
         }
         this.accountStatus = AccountStatus.ACTIVE;
+        this.role = UserRole.USER;
         this.disabledAt = null;
         this.purgeAfter = null;
         this.updatedAt = ts;
@@ -229,8 +235,24 @@ class UserEntity implements Persistable<UUID> {
         return passwordHash;
     }
 
+    void promoteToAdmin(Instant at) {
+        if (this.accountStatus != AccountStatus.ACTIVE) {
+            throw new IllegalStateException("Only ACTIVE accounts can be promoted to ADMIN");
+        }
+        Instant ts = truncateToMicros(at, "updatedAt");
+        if (ts.isBefore(this.updatedAt)) {
+            ts = this.updatedAt;
+        }
+        this.role = UserRole.ADMIN;
+        this.updatedAt = ts;
+    }
+
     AccountStatus getAccountStatus() {
         return accountStatus;
+    }
+
+    UserRole getRole() {
+        return role;
     }
 
     Instant getDisabledAt() {
@@ -279,6 +301,6 @@ class UserEntity implements Persistable<UUID> {
     @Override
     public String toString() {
         // Never expose passwordHash or email in logs/debugging output.
-        return "UserEntity{userId=" + userId + ", accountStatus=" + accountStatus + "}";
+        return "UserEntity{userId=" + userId + ", accountStatus=" + accountStatus + ", role=" + role + "}";
     }
 }

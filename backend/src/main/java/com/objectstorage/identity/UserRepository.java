@@ -1,6 +1,8 @@
 package com.objectstorage.identity;
 
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
+import org.springframework.data.repository.query.Param;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -29,6 +31,12 @@ interface UserRepository extends Repository<UserEntity, UUID> {
      * UX convenience pre-check only; never rely on this alone for uniqueness under concurrency.
      */
     boolean existsByEmail(String email);
+
+    @Query("SELECT u.accountStatus FROM UserEntity u WHERE u.userId = :userId")
+    Optional<AccountStatus> findAccountStatusByUserId(@Param("userId") UUID userId);
+
+    @Query("SELECT u.role FROM UserEntity u WHERE u.userId = :userId AND u.accountStatus = com.objectstorage.identity.AccountStatus.ACTIVE")
+    Optional<UserRole> findActiveRoleByUserId(@Param("userId") UUID userId);
 
     default Optional<UserEntity> findByEmailNormalized(String rawEmail) {
         return findByEmail(UserEntity.normalizeEmail(rawEmail));

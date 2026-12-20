@@ -35,8 +35,35 @@ spring:
       initialize-schema: never
       cleanup-cron: ${SESSION_CLEANUP_CRON:0 */15 * * * *}
 
+storage:
+  s3:
+    enabled: ${STORAGE_S3_ENABLED:false}
+    endpoint: ${S3_ENDPOINT:}
+    public-endpoint: ${S3_PUBLIC_ENDPOINT:${S3_ENDPOINT:}}
+    region: ${S3_REGION:us-east-1}
+    bucket: ${S3_BUCKET:}
+    access-key: ${S3_ACCESS_KEY:}
+    secret-key: ${S3_SECRET_KEY:}
+    path-style-access: ${S3_PATH_STYLE_ACCESS:true}
+    direct-downloads-enabled: ${DIRECT_DOWNLOADS_ENABLED:true}
+    direct-uploads-enabled: ${DIRECT_UPLOADS_ENABLED:true}
+    auto-configure-cors: ${S3_AUTO_CONFIGURE_CORS:true}
+    cors-allowed-origins: ${S3_CORS_ALLOWED_ORIGINS:http://localhost:5173}
+    max-retries: ${S3_MAX_RETRIES:2}
+
 server:
   port: ${SERVER_PORT:8080}
+  tomcat:
+    # Allow Tomcat to cleanly drain rejected 8 MiB multipart chunks so HTTP/1.1 clients read 409/422 JSON instead of TCP RST.
+    max-swallow-size: 16MB
+  servlet:
+    session:
+      cookie:
+        name: SESSION
+        http-only: true
+        secure: ${SESSION_COOKIE_SECURE:true}
+        same-site: lax
+        path: /
 
 management:
   endpoints:
@@ -46,6 +73,30 @@ management:
   endpoint:
     health:
       show-details: never
+
+app:
+  admin:
+    bootstrap-email: ${ADMIN_BOOTSTRAP_EMAIL:}
+  sharing:
+    public-base-url: ${APP_PUBLIC_BASE_URL:http://localhost:5173}
+  cleanup:
+    enabled: ${CLEANUP_WORKER_ENABLED:true}
+    poll-interval-ms: ${CLEANUP_POLL_INTERVAL_MS:10000}
+    trash-sweep-interval-ms: ${TRASH_SWEEP_INTERVAL_MS:60000}
+    batch-size: ${CLEANUP_BATCH_SIZE:5}
+    lease-duration-seconds: ${CLEANUP_LEASE_SECONDS:60}
+    base-backoff-seconds: ${CLEANUP_BASE_BACKOFF_SECONDS:5}
+    max-backoff-seconds: ${CLEANUP_MAX_BACKOFF_SECONDS:300}
+  multipart:
+    default-part-size-bytes: ${MULTIPART_DEFAULT_PART_SIZE_BYTES:8388608}
+    worker-enabled: ${MULTIPART_WORKER_ENABLED:true}
+    verification-poll-interval-ms: ${MULTIPART_VERIFY_POLL_MS:5000}
+    expiry-poll-interval-ms: ${MULTIPART_EXPIRY_POLL_MS:60000}
+    batch-size: ${MULTIPART_BATCH_SIZE:4}
+    lease-duration-seconds: ${MULTIPART_LEASE_SECONDS:120}
+    base-backoff-seconds: ${MULTIPART_BASE_BACKOFF_SECONDS:5}
+    max-backoff-seconds: ${MULTIPART_MAX_BACKOFF_SECONDS:300}
+    inactivity-expiry-hours: ${MULTIPART_EXPIRY_HOURS:24}
 
 logging:
   level:

@@ -1,23 +1,36 @@
 package com.objectstorage.identity;
 
-import jakarta.servlet.http.HttpServletResponse;
+import com.objectstorage.common.exception.ProblemDetailFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.ProviderManager;
+import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.config.Customizer;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.core.userdetails.UserDetailsService;
-import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
 import org.springframework.security.crypto.password.DelegatingPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.authentication.HttpStatusEntryPoint;
+import org.springframework.security.web.authentication.session.ChangeSessionIdAuthenticationStrategy;
+import org.springframework.security.web.authentication.session.CompositeSessionAuthenticationStrategy;
+import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.security.web.context.SecurityContextHolderFilter;
+import org.springframework.security.web.context.SecurityContextRepository;
+import org.springframework.security.web.csrf.CsrfAuthenticationStrategy;
+import org.springframework.security.web.csrf.CsrfException;
+import org.springframework.security.web.csrf.CsrfTokenRepository;
+import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
 
+import java.time.Clock;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -32,8 +45,10 @@ import java.util.Map;
  */
 @Configuration
 @EnableWebSecurity
+@EnableMethodSecurity
 class SecurityConfig {
 
+    static final String CSRF_HEADER_NAME = "X-XSRF-TOKEN";
     static final String ARGON2_ENCODER_ID = "argon2";
     static final int ARGON2_SALT_LENGTH_BYTES = 16;
     static final int ARGON2_HASH_LENGTH_BYTES = 32;
@@ -70,35 +85,102 @@ class SecurityConfig {
     }
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    CsrfTokenRepository csrfTokenRepository() {
+        // Server-side session-bound CSRF token: prevents cross-session token reuse and
+        // automatically invalidates tokens across login rotation and logout.
+        HttpSessionCsrfTokenRepository repository = new HttpSessionCsrfTokenRepository();
+        repository.setHeaderName(CSRF_HEADER_NAME);
+        return repository;
+    }
+
+    @Bean
+    AuthenticationManager authenticationManager(DatabaseUserDetailsService userDetailsService,
+                                                PasswordEncoder passwordEncoder) {
+        DaoAuthenticationProvider provider = new DaoAuthenticationProvider(userDetailsService);
+        provider.setPasswordEncoder(passwordEncoder);
+        ProviderManager manager = new ProviderManager(provider);
+        manager.setEraseCredentialsAfterAuthentication(true);
+        return manager;
+    }
+
+    @Bean
+    SecurityContextRepository securityContextRepository() {
+        return new HttpSessionSecurityContextRepository();
+    }
+
+    @Bean
+    SessionAuthenticationStrategy sessionAuthenticationStrategy(CsrfTokenRepository csrfTokenRepository) {
+        // Rotate session ID on login (fixation guard) AND invalidate pre-login CSRF token.
+        return new CompositeSessionAuthenticationStrategy(List.of(
+                new ChangeSessionIdAuthenticationStrategy(),
+                new CsrfAuthenticationStrategy(csrfTokenRepository)
+        ));
+    }
+
+    @Bean
+    SecurityFilterChain securityFilterChain(HttpSecurity http,
+                                            ProblemDetailFactory problemDetailFactory,
+                                            CsrfTokenRepository csrfTokenRepository,
+                                            SecurityContextRepository securityContextRepository,
+                                            AuthService authService,
+                                            Clock clock) throws Exception {
+        SessionValidationFilter sessionValidationFilter =
+                new SessionValidationFilter(authService, clock, problemDetailFactory);
+
         http
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/auth/csrf").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/register").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/public/shares/*").permitAll()
+                        .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated()
                 )
+                .securityContext(sc -> sc.securityContextRepository(securityContextRepository))
                 .formLogin(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .logout(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session
                         .sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED)
                 )
-                .csrf(Customizer.withDefaults())
+                .csrf(csrf -> csrf.csrfTokenRepository(csrfTokenRepository))
                 .headers(Customizer.withDefaults())
+                .addFilterAfter(sessionValidationFilter, SecurityContextHolderFilter.class)
                 .exceptionHandling(ex -> ex
-                        .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED))
-                        // Use setStatus (not sendError) so Servlet ERROR dispatch to /error is not
-                        // intercepted by .anyRequest().authenticated() and masked as 401.
-                        .accessDeniedHandler((request, response, accessDeniedException) ->
-                                response.setStatus(HttpServletResponse.SC_FORBIDDEN))
+                        // Write RFC 9457 Problem Details directly via setStatus (not sendError) so
+                        // Servlet ERROR dispatch to /error is never intercepted and masked as 401.
+                        .authenticationEntryPoint((request, response, authException) ->
+                                problemDetailFactory.writeResponse(
+                                        request,
+                                        response,
+                                        HttpStatus.UNAUTHORIZED,
+                                        "unauthorized",
+                                        "Unauthorized",
+                                        "Authentication is required or credentials are invalid.",
+                                        "UNAUTHORIZED"))
+                        .accessDeniedHandler((request, response, accessDeniedException) -> {
+                            if (accessDeniedException instanceof CsrfException) {
+                                problemDetailFactory.writeResponse(
+                                        request,
+                                        response,
+                                        HttpStatus.FORBIDDEN,
+                                        "csrf-invalid",
+                                        "Invalid CSRF Token",
+                                        "The CSRF token is missing or invalid. Refresh the token and resubmit.",
+                                        "CSRF_INVALID");
+                            } else {
+                                problemDetailFactory.writeResponse(
+                                        request,
+                                        response,
+                                        HttpStatus.FORBIDDEN,
+                                        "forbidden",
+                                        "Forbidden",
+                                        "You do not have permission to perform this action.",
+                                        "FORBIDDEN");
+                            }
+                        })
                 );
         return http.build();
-    }
-
-    @Bean
-    UserDetailsService userDetailsService() {
-        // Prevents Spring Boot from creating and logging a default in-memory development user.
-        return username -> {
-            throw new UsernameNotFoundException("User authentication endpoints are not yet enabled");
-        };
     }
 }

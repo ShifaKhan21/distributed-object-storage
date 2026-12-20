@@ -361,3 +361,7 @@ Build the **smallest end-to-end MVP slice first** (`11` endpoints), validating r
 8. `GET /api/v1/quota` → Storage usage summary
 
 Only after those `11` endpoints pass integration, security (IDOR/CSRF), and streaming tests proceed to Versioning, Recycle Bin, Sharing, Multipart/Resume (Phase 2), Direct Pre-signed Transfers (Phase 3+), and Account Recovery (Deferred pending `RD-02`).
+
+### Multipart Resumable Discovery Addition (Prompt 74)
+- `GET /api/v1/uploads/multipart` — Returns the authenticated user's active/resumable multipart sessions (`INITIATING`, `UPLOADING`, `COMPLETING`, `PENDING_VERIFICATION`, unexpired) ordered by `last_activity_at DESC` so browser refresh and cross-device resume can discover pending sessions without exposing `objectKey` or `providerUploadId`.
+- `POST /api/v1/uploads/multipart/{uploadId}/pause` — Optional `204` observable pause hook recording `MULTIPART_UPLOAD_PAUSED` without extending `24h` expiry or changing backend `session_state` (`UPLOADING`).
