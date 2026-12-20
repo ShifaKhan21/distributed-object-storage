@@ -48,8 +48,12 @@ storage:
     access-key: ${S3_ACCESS_KEY:}
     secret-key: ${S3_SECRET_KEY:}
     path-style-access: ${S3_PATH_STYLE_ACCESS:true}
+    checksum-when-required: ${S3_CHECKSUM_WHEN_REQUIRED:false}
+    send-sha256-checksum-headers: ${S3_SEND_SHA256_CHECKSUM_HEADERS:true}
+    version-aware-deletion: ${S3_VERSION_AWARE_DELETION:false}
     direct-downloads-enabled: ${DIRECT_DOWNLOADS_ENABLED:true}
     direct-uploads-enabled: ${DIRECT_UPLOADS_ENABLED:true}
+    direct-only-transfers: ${DIRECT_ONLY_TRANSFERS:false}
     auto-configure-cors: ${S3_AUTO_CONFIGURE_CORS:true}
     cors-allowed-origins: ${S3_CORS_ALLOWED_ORIGINS:http://localhost:5173}
     max-retries: ${S3_MAX_RETRIES:2}
@@ -108,6 +112,7 @@ app:
   multipart:
     default-part-size-bytes: ${MULTIPART_DEFAULT_PART_SIZE_BYTES:8388608}
     worker-enabled: ${MULTIPART_WORKER_ENABLED:true}
+    inline-verification-max-bytes: ${MULTIPART_INLINE_VERIFY_MAX_BYTES:67108864}
     verification-poll-interval-ms: ${MULTIPART_VERIFY_POLL_MS:5000}
     expiry-poll-interval-ms: ${MULTIPART_EXPIRY_POLL_MS:60000}
     batch-size: ${MULTIPART_BATCH_SIZE:4}

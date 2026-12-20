@@ -42,13 +42,19 @@ public class S3MultipartStorageAdapter implements MultipartStoragePort {
 
     private final S3Client s3Client;
     private final String bucket;
+    private final boolean sendSha256ChecksumHeaders;
 
     public S3MultipartStorageAdapter(S3Client s3Client, String bucket) {
+        this(s3Client, bucket, true);
+    }
+
+    public S3MultipartStorageAdapter(S3Client s3Client, String bucket, boolean sendSha256ChecksumHeaders) {
         this.s3Client = Objects.requireNonNull(s3Client, "s3Client must not be null");
         if (bucket == null || bucket.isBlank()) {
             throw new IllegalArgumentException("bucket must not be blank");
         }
         this.bucket = bucket;
+        this.sendSha256ChecksumHeaders = sendSha256ChecksumHeaders;
     }
 
     @Override
@@ -96,7 +102,7 @@ public class S3MultipartStorageAdapter implements MultipartStoragePort {
                     .uploadId(providerUploadId)
                     .partNumber(partNumber)
                     .contentLength(exactContentLength);
-            if (expectedSha256Base64 != null && !expectedSha256Base64.isBlank()) {
+            if (sendSha256ChecksumHeaders && expectedSha256Base64 != null && !expectedSha256Base64.isBlank()) {
                 // Stage 0 verified: send checksumSHA256 ALONE (never combined with checksumAlgorithm).
                 builder.checksumSHA256(expectedSha256Base64);
             }
@@ -198,7 +204,11 @@ public class S3MultipartStorageAdapter implements MultipartStoragePort {
                         StorageOutcome.UNKNOWN_OUTCOME, null, "MISSING_COMPLETE_ETAG",
                         "CompleteMultipartUpload response lacked an ETag");
             }
-            return StorageResult.success(new MultipartCompleteReceipt(resp.eTag(), resp.checksumSHA256()));
+            String versionId = resp.versionId() != null && !resp.versionId().trim().isEmpty()
+                    && !"null".equalsIgnoreCase(resp.versionId().trim())
+                    ? resp.versionId().trim()
+                    : null;
+            return StorageResult.success(new MultipartCompleteReceipt(resp.eTag(), resp.checksumSHA256(), versionId));
         } catch (NoSuchUploadException ex) {
             // IMPORTANT: Do NOT map NoSuchUpload on Complete to CONFIRMED_ABSENT for quota release —
             // the upload may already have assembled or been aborted concurrently!

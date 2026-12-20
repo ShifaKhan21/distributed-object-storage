@@ -42,6 +42,7 @@ import {
   resumeMultipartSession,
   saveLocalResumableRef,
   uploadMultipartPart,
+  verifyMultipartSession,
   type MultipartSession,
   type ResumableSessionSummary,
 } from "./multipartApi";
@@ -132,9 +133,11 @@ export function UploadProvider({ children }: { children: ReactNode }) {
     staleTime: 60_000,
   });
   const directUploadsEnabledRef = useRef(false);
+  const directOnlyTransfersRef = useRef(false);
   useEffect(() => {
     directUploadsEnabledRef.current = Boolean(transferConfigQuery.data?.directUploadsEnabled);
-  }, [transferConfigQuery.data?.directUploadsEnabled]);
+    directOnlyTransfersRef.current = Boolean(transferConfigQuery.data?.directOnlyTransfers);
+  }, [transferConfigQuery.data?.directOnlyTransfers, transferConfigQuery.data?.directUploadsEnabled]);
 
   const resumableQuery = useQuery({
     queryKey: RESUMABLE_UPLOADS_QUERY_KEY,
@@ -258,7 +261,21 @@ export function UploadProvider({ children }: { children: ReactNode }) {
         await invalidateAfterChange();
       } catch (err) {
         const apiErr = toApiClientError(err);
-        if (apiErr.errorCode === "CANCELED") {
+        if (apiErr.errorCode === "DIRECT_TRANSFER_REQUIRED") {
+          // Transfer config finished loading after enqueue; retry transparently as direct multipart.
+          directOnlyTransfersRef.current = true;
+          directUploadsEnabledRef.current = true;
+          updateItem(item.id, {
+            mode: "MULTIPART",
+            status: "queued",
+            progress: 0,
+            uploadedBytes: 0,
+            speedBytesPerSec: null,
+            etaSeconds: null,
+            errorMessage: undefined,
+            errorCode: undefined,
+          });
+        } else if (apiErr.errorCode === "CANCELED") {
           updateItem(item.id, {
             status: "canceled",
             speedBytesPerSec: null,
@@ -456,8 +473,14 @@ export function UploadProvider({ children }: { children: ReactNode }) {
                       emitProgress("reconnecting");
                       continue;
                     }
-                    // On network/CORS failure (no HTTP status), fall back cleanly to proxied mode.
+                    // On network/CORS failure (no HTTP status), fall back cleanly to proxied mode only when allowed.
                     if (!sStatus) {
+                      if (directOnlyTransfersRef.current) {
+                        throw new Error(
+                          "Direct upload to storage failed. Check storage connectivity or CORS configuration and retry.",
+                          { cause: storageErr }
+                        );
+                      }
                       useProxied = true;
                       directUploadsEnabledRef.current = false;
                       emitProgress("reconnecting");
@@ -504,6 +527,10 @@ export function UploadProvider({ children }: { children: ReactNode }) {
                 }
                 const apiErr = toApiClientError(err);
                 if (apiErr.errorCode === "DIRECT_TRANSFER_DISABLED" && !useProxied) {
+                  if (directOnlyTransfersRef.current) {
+                    fatalError = err;
+                    return;
+                  }
                   useProxied = true;
                   continue;
                 }
@@ -567,7 +594,10 @@ export function UploadProvider({ children }: { children: ReactNode }) {
             etaSeconds: null,
           });
           await sleep(VERIFY_POLL_INTERVAL_MS, signal);
-          finalSession = await getMultipartSession(session.uploadId);
+          // In scale-to-zero direct-only cloud mode, actively drive bounded durable verification via POST.
+          finalSession = directOnlyTransfersRef.current
+            ? await verifyMultipartSession(session.uploadId)
+            : await getMultipartSession(session.uploadId);
         }
 
         if (finalSession.sessionState === "COMPLETED") {
@@ -620,7 +650,21 @@ export function UploadProvider({ children }: { children: ReactNode }) {
           return;
         }
         const apiErr = toApiClientError(err);
-        if (apiErr.errorCode === "CANCELED") {
+        if (apiErr.errorCode === "DIRECT_TRANSFER_REQUIRED") {
+          // Transfer config finished loading after enqueue; retry transparently as direct multipart.
+          directOnlyTransfersRef.current = true;
+          directUploadsEnabledRef.current = true;
+          updateItem(item.id, {
+            mode: "MULTIPART",
+            status: "queued",
+            progress: 0,
+            uploadedBytes: 0,
+            speedBytesPerSec: null,
+            etaSeconds: null,
+            errorMessage: undefined,
+            errorCode: undefined,
+          });
+        } else if (apiErr.errorCode === "CANCELED") {
           updateItem(item.id, {
             status: "canceled",
             speedBytesPerSec: null,
@@ -684,7 +728,8 @@ export function UploadProvider({ children }: { children: ReactNode }) {
     for (const file of files) {
       const validationError = validateUploadFile(file);
       const id = generateIdempotencyKey();
-      const mode = file.size > MAX_SIMPLE_UPLOAD_BYTES ? "MULTIPART" : "SIMPLE";
+      const mode =
+        directOnlyTransfersRef.current || file.size > MAX_SIMPLE_UPLOAD_BYTES ? "MULTIPART" : "SIMPLE";
       newItems.push({
         id,
         file,
@@ -715,7 +760,8 @@ export function UploadProvider({ children }: { children: ReactNode }) {
     (file: File, targetFileId: string, targetDisplayName: string, ifMatch?: string) => {
       const validationError = validateUploadFile(file);
       const id = generateIdempotencyKey();
-      const mode = file.size > MAX_SIMPLE_UPLOAD_BYTES ? "MULTIPART" : "SIMPLE";
+      const mode =
+        directOnlyTransfersRef.current || file.size > MAX_SIMPLE_UPLOAD_BYTES ? "MULTIPART" : "SIMPLE";
       const item: UploadQueueItem = {
         id,
         file,

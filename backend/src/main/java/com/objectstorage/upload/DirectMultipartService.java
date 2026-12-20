@@ -86,6 +86,7 @@ public class DirectMultipartService {
     public record TransferConfigDto(
             boolean directUploadsEnabled,
             boolean directDownloadsEnabled,
+            boolean directOnlyTransfers,
             int defaultPartSizeBytes,
             long maxPartUrlTtlSeconds,
             long maxDownloadUrlTtlSeconds
@@ -127,6 +128,7 @@ public class DirectMultipartService {
         return new TransferConfigDto(
                 available && props.directUploadsEnabled(),
                 available && props.directDownloadsEnabled(),
+                available && props.directOnlyTransfers(),
                 multipartProps.defaultPartSizeBytes(),
                 S3UrlSignerAdapter.MAX_UPLOAD_PART_TTL.toSeconds(),
                 S3UrlSignerAdapter.MAX_DOWNLOAD_TTL.toSeconds());

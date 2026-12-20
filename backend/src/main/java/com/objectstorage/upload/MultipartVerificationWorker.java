@@ -103,6 +103,9 @@ public class MultipartVerificationWorker {
     ) {
     }
 
+    /** Maximum file size verified synchronously inline right after CompleteMultipartUpload in scale-to-zero cloud mode. */
+    static final long DEFAULT_INLINE_VERIFY_MAX_BYTES = 64L * 1024L * 1024L;
+
     /**
      * Best-effort hint for responsive verification after CompleteMultipartUpload; actual execution
      * always uses the durable {@code background_jobs} queue via the scheduled poll loop.
@@ -110,6 +113,61 @@ public class MultipartVerificationWorker {
     void triggerAsyncWake() {
         // Intentional lightweight no-op hook: scheduled polling claims jobs durably every 5s.
         // Avoids unmanaged threads that could outlive Spring context shutdown.
+    }
+
+    /**
+     * Scale-to-zero-safe bounded inline verification for a single upload right after completion.
+     * Reuses the exact same durable {@code background_jobs} row, {@code SKIP LOCKED} claim,
+     * lease, and fencing token as {@link #runVerificationBatch()}. If the container stops
+     * mid-stream, the expired lease recovers automatically on the next trigger or daily cron.
+     */
+    public boolean verifySingleUploadInlineIfEligible(UUID uploadId, long maxInlineBytes) {
+        Objects.requireNonNull(uploadId, "uploadId must not be null");
+        Long expectedSize = jdbcTemplate.queryForObject(
+                "SELECT expected_size_bytes FROM upload_sessions WHERE upload_id = ?",
+                Long.class,
+                uploadId);
+        if (expectedSize == null || expectedSize > maxInlineBytes) {
+            return false;
+        }
+        return verifySingleUpload(uploadId);
+    }
+
+    /**
+     * Claims and verifies a single pending upload verification job immediately (used both by
+     * bounded inline verification and authenticated {@code POST .../verify} polling in
+     * scale-to-zero cloud environments). Reuses the durable {@code background_jobs} queue,
+     * {@code SKIP LOCKED}, lease expiration recovery, retry budget, and fencing tokens.
+     */
+    public boolean verifySingleUpload(UUID uploadId) {
+        Objects.requireNonNull(uploadId, "uploadId must not be null");
+        ObjectStoragePort storage = objectStorageProvider.getIfAvailable();
+        if (storage == null) {
+            return false;
+        }
+        recoverExpiredLeases();
+        ClaimedVerification task = claimNextJob(uploadId);
+        if (task == null) {
+            return false;
+        }
+        executeClaimedVerification(storage, task);
+        return true;
+    }
+
+    private enum ExecOutcome {
+        COMPLETED, FAILED, RETRIED
+    }
+
+    private ExecOutcome executeClaimedVerification(ObjectStoragePort storage, ClaimedVerification task) {
+        ReadVerificationResult check = verifyObjectStream(storage, task);
+        return switch (check.status()) {
+            case MATCH -> finalizeVerified(task, check.actualSha256Hex()) ? ExecOutcome.COMPLETED : ExecOutcome.FAILED;
+            case MISMATCH, INVALID_CONTENT -> {
+                failVerification(task, check.errorCode());
+                yield ExecOutcome.FAILED;
+            }
+            case TRANSIENT -> retryOrExhaust(task, check.errorCode()) ? ExecOutcome.FAILED : ExecOutcome.RETRIED;
+        };
     }
 
     @Scheduled(fixedDelayString = "${app.multipart.verification-poll-interval-ms:5000}", initialDelay = 3_000)
@@ -133,34 +191,17 @@ public class MultipartVerificationWorker {
         int retried = 0;
 
         for (int i = 0; i < properties.batchSize(); i++) {
-            ClaimedVerification task = claimNextJob();
+            ClaimedVerification task = claimNextJob(null);
             if (task == null) {
                 break;
             }
             claimed++;
 
             // Stream assembled object from S3 and compute full SHA-256 strictly OUTSIDE any DB tx!
-            ReadVerificationResult check = verifyObjectStream(storage, task);
-            switch (check.status()) {
-                case MATCH -> {
-                    boolean finalized = finalizeVerified(task, check.actualSha256Hex());
-                    if (finalized) {
-                        completed++;
-                    } else {
-                        failed++;
-                    }
-                }
-                case MISMATCH, INVALID_CONTENT -> {
-                    failVerification(task, check.errorCode());
-                    failed++;
-                }
-                case TRANSIENT -> {
-                    if (retryOrExhaust(task, check.errorCode())) {
-                        failed++;
-                    } else {
-                        retried++;
-                    }
-                }
+            switch (executeClaimedVerification(storage, task)) {
+                case COMPLETED -> completed++;
+                case FAILED -> failed++;
+                case RETRIED -> retried++;
             }
         }
         return new VerificationSummary(claimed, completed, failed, retried);
@@ -410,22 +451,38 @@ public class MultipartVerificationWorker {
         });
     }
 
-    private ClaimedVerification claimNextJob() {
+    private ClaimedVerification claimNextJob(UUID specificUploadId) {
         return tx.execute(status -> {
             Instant now = nowMicros();
             Timestamp nowTs = Timestamp.from(now);
             Timestamp leaseTs = Timestamp.from(now.plus(properties.leaseDuration()));
 
-            List<UUID> jobIds = jdbcTemplate.query("""
-                    SELECT job_id FROM background_jobs
-                    WHERE job_type = 'UPLOAD_VERIFICATION'
-                      AND job_state = 'PENDING'
-                      AND next_run_at <= ?
-                      AND attempts < max_attempts
-                    ORDER BY next_run_at ASC, job_id ASC
-                    LIMIT 1
-                    FOR UPDATE SKIP LOCKED
-                    """, (rs, i) -> rs.getObject(1, UUID.class), nowTs);
+            List<UUID> jobIds;
+            if (specificUploadId != null) {
+                jobIds = jdbcTemplate.query("""
+                        SELECT job_id FROM background_jobs
+                        WHERE job_type = 'UPLOAD_VERIFICATION'
+                          AND target_type = 'UPLOAD_SESSION'
+                          AND target_id = ?
+                          AND job_state = 'PENDING'
+                          AND next_run_at <= ?
+                          AND attempts < max_attempts
+                        ORDER BY next_run_at ASC, job_id ASC
+                        LIMIT 1
+                        FOR UPDATE SKIP LOCKED
+                        """, (rs, i) -> rs.getObject(1, UUID.class), specificUploadId, nowTs);
+            } else {
+                jobIds = jdbcTemplate.query("""
+                        SELECT job_id FROM background_jobs
+                        WHERE job_type = 'UPLOAD_VERIFICATION'
+                          AND job_state = 'PENDING'
+                          AND next_run_at <= ?
+                          AND attempts < max_attempts
+                        ORDER BY next_run_at ASC, job_id ASC
+                        LIMIT 1
+                        FOR UPDATE SKIP LOCKED
+                        """, (rs, i) -> rs.getObject(1, UUID.class), nowTs);
+            }
             if (jobIds.isEmpty()) {
                 return null;
             }

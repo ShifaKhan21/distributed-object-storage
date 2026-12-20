@@ -1,6 +1,10 @@
 package com.objectstorage.upload;
 
+import com.objectstorage.common.exception.ApiException;
+import com.objectstorage.common.exception.RateLimitExceededException;
 import com.objectstorage.identity.AuthenticatedUser;
+import com.objectstorage.identity.InMemoryRateLimiter;
+import com.objectstorage.storage.StorageProperties;
 import com.objectstorage.upload.DirectMultipartService.ConfirmPartResult;
 import com.objectstorage.upload.DirectMultipartService.PresignedPartDto;
 import com.objectstorage.upload.DirectMultipartService.TransferConfigDto;
@@ -16,6 +20,8 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -33,6 +39,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.io.IOException;
 import java.net.URI;
+import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -47,16 +54,44 @@ import java.util.UUID;
 @RequestMapping("/api/v1/uploads/multipart")
 class MultipartUploadController {
 
+    private static final int MAX_VERIFY_POLLS_PER_MIN = 60;
+    private static final Duration VERIFY_RATE_WINDOW = Duration.ofMinutes(1);
+
     private final MultipartUploadService multipartService;
     private final DirectMultipartService directMultipartService;
     private final MultipartVerificationWorker verificationWorker;
+    private final InMemoryRateLimiter rateLimiter;
+    private final ObjectProvider<StorageProperties> storagePropertiesProvider;
+    private final long inlineVerifyMaxBytes;
 
     MultipartUploadController(MultipartUploadService multipartService,
                               DirectMultipartService directMultipartService,
-                              MultipartVerificationWorker verificationWorker) {
+                              MultipartVerificationWorker verificationWorker,
+                              InMemoryRateLimiter rateLimiter,
+                              ObjectProvider<StorageProperties> storagePropertiesProvider,
+                              @Value("${app.multipart.inline-verification-max-bytes:67108864}") long inlineVerifyMaxBytes) {
         this.multipartService = Objects.requireNonNull(multipartService);
         this.directMultipartService = Objects.requireNonNull(directMultipartService);
         this.verificationWorker = Objects.requireNonNull(verificationWorker);
+        this.rateLimiter = Objects.requireNonNull(rateLimiter);
+        this.storagePropertiesProvider = Objects.requireNonNull(storagePropertiesProvider);
+        this.inlineVerifyMaxBytes = Math.max(0L, inlineVerifyMaxBytes);
+    }
+
+    private boolean isDirectOnlyMode() {
+        StorageProperties props = storagePropertiesProvider.getIfAvailable();
+        return props != null && props.directOnlyTransfers();
+    }
+
+    private void rejectIfDirectOnlyMode() {
+        if (isDirectOnlyMode()) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "direct-transfer-required",
+                    "Direct Upload Required",
+                    "Use direct pre-signed multipart upload in this cloud environment.",
+                    "DIRECT_TRANSFER_REQUIRED");
+        }
     }
 
     record PresignPartRequest(
@@ -147,6 +182,7 @@ class MultipartUploadController {
             @RequestHeader(value = "X-Content-Type", required = false) String declaredContentType,
             HttpServletRequest request) throws IOException {
         Objects.requireNonNull(principal, "Authenticated principal is required");
+        rejectIfDirectOnlyMode();
 
         PartUploadResult result = multipartService.uploadPart(new UploadPartCommand(
                 principal.userId(),
@@ -218,15 +254,58 @@ class MultipartUploadController {
             @PathVariable("uploadId") UUID uploadId) {
         Objects.requireNonNull(principal, "Authenticated principal is required");
         CompleteResult result = multipartService.complete(principal.userId(), uploadId);
-        URI location = URI.create("/api/v1/uploads/multipart/" + result.session().uploadId());
-        // Wake async verification promptly when enabled (no-op if disabled in tests).
-        if (result.httpStatus() == 202) {
-            verificationWorker.triggerAsyncWake();
+        MultipartSessionDto body = result.session();
+        int httpStatus = result.httpStatus();
+        URI location = URI.create("/api/v1/uploads/multipart/" + body.uploadId());
+        if (httpStatus == 202) {
+            if (isDirectOnlyMode() && verificationWorker.verifySingleUploadInlineIfEligible(uploadId, inlineVerifyMaxBytes)) {
+                body = multipartService.getSession(principal.userId(), uploadId);
+                // Preserve documented contract: 201 Created only when verified/COMPLETED, 202 otherwise.
+                if ("COMPLETED".equals(body.sessionState())) {
+                    httpStatus = HttpStatus.CREATED.value();
+                }
+            } else {
+                // Wake async verification promptly when enabled (no-op if disabled in tests).
+                verificationWorker.triggerAsyncWake();
+            }
         }
         return ResponseEntity
-                .status(result.httpStatus())
+                .status(httpStatus)
                 .location(location)
-                .body(result.session());
+                .body(body);
+    }
+
+    /**
+     * Authenticated, idempotent verification trigger for scale-to-zero cloud polling.
+     * Ensures uploads larger than the inline completion threshold verify immediately
+     * using durable {@code background_jobs} locking, fencing, and retries instead of
+     * waiting for daily cron recovery.
+     */
+    @PostMapping("/{uploadId}/verify")
+    ResponseEntity<MultipartSessionDto> verify(
+            @AuthenticationPrincipal AuthenticatedUser principal,
+            @PathVariable("uploadId") UUID uploadId) {
+        Objects.requireNonNull(principal, "Authenticated principal is required");
+        var limit = rateLimiter.tryConsume(
+                "mp:verify:user:" + principal.userId(), MAX_VERIFY_POLLS_PER_MIN, VERIFY_RATE_WINDOW);
+        if (!limit.allowed()) {
+            throw new RateLimitExceededException(limit.retryAfterSeconds());
+        }
+        MultipartSessionDto current = multipartService.getSession(principal.userId(), uploadId);
+        String state = current.sessionState();
+        if ("COMPLETED".equals(state) || "FAILED".equals(state) || "CANCELLED".equals(state)) {
+            return ResponseEntity.ok(current);
+        }
+        if ("UPLOADING".equals(state)) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "upload-state-conflict",
+                    "Upload Not Ready For Verification",
+                    "Complete the multipart upload before triggering verification.",
+                    "UPLOAD_STATE_CONFLICT");
+        }
+        verificationWorker.verifySingleUpload(uploadId);
+        return ResponseEntity.ok(multipartService.getSession(principal.userId(), uploadId));
     }
 
     @DeleteMapping("/{uploadId}")

@@ -407,6 +407,11 @@ public class ObjectCleanupWorker {
                 return del.outcome();
             }
             if (del.outcome() == StorageOutcome.UNKNOWN_OUTCOME) {
+                if (storage.requiresVersionAwareDeletion()) {
+                    // On version-retaining providers (e.g., Backblaze B2), a normal GET 404 is insufficient:
+                    // only confirmed absence of ALL versions and delete markers authorizes quota release.
+                    return storage.confirmObjectAbsent(objectKey).outcome();
+                }
                 StorageResult<?> getCheck = storage.getObject(objectKey);
                 if (getCheck.isSuccess()) {
                     try (var ignored = (AutoCloseable) getCheck.value()) {

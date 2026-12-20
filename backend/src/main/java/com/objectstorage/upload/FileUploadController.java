@@ -1,8 +1,11 @@
 package com.objectstorage.upload;
 
+import com.objectstorage.common.exception.ApiException;
 import com.objectstorage.file.FileLifecycleService.FileUploadResponse;
 import com.objectstorage.identity.AuthenticatedUser;
+import com.objectstorage.storage.StorageProperties;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -28,9 +31,24 @@ import java.util.UUID;
 class FileUploadController {
 
     private final SimpleUploadService simpleUploadService;
+    private final ObjectProvider<StorageProperties> storagePropertiesProvider;
 
-    FileUploadController(SimpleUploadService simpleUploadService) {
+    FileUploadController(SimpleUploadService simpleUploadService,
+                         ObjectProvider<StorageProperties> storagePropertiesProvider) {
         this.simpleUploadService = Objects.requireNonNull(simpleUploadService);
+        this.storagePropertiesProvider = Objects.requireNonNull(storagePropertiesProvider);
+    }
+
+    private void rejectIfDirectOnlyMode() {
+        StorageProperties props = storagePropertiesProvider.getIfAvailable();
+        if (props != null && props.directOnlyTransfers()) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "direct-transfer-required",
+                    "Direct Upload Required",
+                    "Use direct pre-signed multipart upload in this cloud environment.",
+                    "DIRECT_TRANSFER_REQUIRED");
+        }
     }
 
     @PostMapping
@@ -44,6 +62,7 @@ class FileUploadController {
             @RequestHeader(value = "X-Content-Type", required = false) String declaredContentTypeHeader,
             HttpServletRequest request) throws IOException {
         Objects.requireNonNull(principal, "Authenticated principal is required");
+        rejectIfDirectOnlyMode();
 
         long contentLength = request.getContentLengthLong();
         String declaredType = (declaredContentTypeHeader != null && !declaredContentTypeHeader.isBlank())
@@ -86,6 +105,7 @@ class FileUploadController {
             @RequestHeader(value = HttpHeaders.IF_MATCH, required = false) String ifMatchHeader,
             HttpServletRequest request) throws IOException {
         Objects.requireNonNull(principal, "Authenticated principal is required");
+        rejectIfDirectOnlyMode();
 
         long contentLength = request.getContentLengthLong();
         String declaredType = (declaredContentTypeHeader != null && !declaredContentTypeHeader.isBlank())

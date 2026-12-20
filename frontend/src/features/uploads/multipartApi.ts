@@ -188,6 +188,11 @@ export async function completeMultipartSession(uploadId: string): Promise<{ stat
   return { status: res.status, session: res.data };
 }
 
+export async function verifyMultipartSession(uploadId: string): Promise<MultipartSession> {
+  const res = await apiClient.post<MultipartSession>(`/api/v1/uploads/multipart/${uploadId}/verify`);
+  return res.data;
+}
+
 export async function cancelMultipartSession(uploadId: string): Promise<void> {
   await apiClient.delete(`/api/v1/uploads/multipart/${uploadId}`);
 }
@@ -195,6 +200,7 @@ export async function cancelMultipartSession(uploadId: string): Promise<void> {
 export interface TransferConfig {
   directUploadsEnabled: boolean;
   directDownloadsEnabled: boolean;
+  directOnlyTransfers: boolean;
   defaultPartSizeBytes: number;
   maxPartUrlTtlSeconds: number;
   maxDownloadUrlTtlSeconds: number;

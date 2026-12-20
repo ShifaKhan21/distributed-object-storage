@@ -1090,6 +1090,7 @@ public class MultipartUploadService {
         }
 
         // Transition COMPLETING -> PENDING_VERIFICATION and enqueue durable UPLOAD_VERIFICATION job atomically.
+        String completedVersionId = completeRes.value() != null ? completeRes.value().versionId() : null;
         boolean queued = Boolean.TRUE.equals(tx.execute(status -> {
             Instant now = nowMicros();
             Timestamp ts = Timestamp.from(now);
@@ -1105,6 +1106,16 @@ public class MultipartUploadService {
                     """, ts, ts, uploadId, ownerUserId, acq.newFencingToken());
             if (updated != 1) {
                 return false;
+            }
+            if (completedVersionId != null && !completedVersionId.isBlank()) {
+                jdbcTemplate.update("""
+                        UPDATE file_versions
+                        SET provider_version_id = ?
+                        WHERE version_id = (
+                            SELECT target_version_id FROM upload_sessions
+                            WHERE upload_id = ? AND owner_user_id = ?
+                        ) AND owner_user_id = ?
+                        """, completedVersionId, uploadId, ownerUserId, ownerUserId);
             }
             enqueueJobIfAbsent("UPLOAD_VERIFICATION", "UPLOAD_SESSION", uploadId, "{\"reason\":\"MULTIPART_COMPLETE\"}", ts);
             return true;

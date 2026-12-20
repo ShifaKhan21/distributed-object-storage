@@ -45,6 +45,9 @@ public interface MultipartStoragePort {
     record CompletedPartSpec(int partNumber, String eTag) {
     }
 
-    record MultipartCompleteReceipt(String eTag, String checksumSha256Base64) {
+    record MultipartCompleteReceipt(String eTag, String checksumSha256Base64, String versionId) {
+        public MultipartCompleteReceipt(String eTag, String checksumSha256Base64) {
+            this(eTag, checksumSha256Base64, null);
+        }
     }
 }

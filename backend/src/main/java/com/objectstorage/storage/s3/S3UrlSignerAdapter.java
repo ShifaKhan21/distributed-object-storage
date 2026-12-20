@@ -35,13 +35,19 @@ public class S3UrlSignerAdapter implements StorageUrlSigner {
 
     private final S3Presigner presigner;
     private final String bucket;
+    private final boolean sendSha256ChecksumHeaders;
 
     public S3UrlSignerAdapter(S3Presigner presigner, String bucket) {
+        this(presigner, bucket, true);
+    }
+
+    public S3UrlSignerAdapter(S3Presigner presigner, String bucket, boolean sendSha256ChecksumHeaders) {
         this.presigner = Objects.requireNonNull(presigner, "presigner must not be null");
         if (bucket == null || bucket.isBlank()) {
             throw new IllegalArgumentException("bucket must not be blank");
         }
         this.bucket = bucket;
+        this.sendSha256ChecksumHeaders = sendSha256ChecksumHeaders;
     }
 
     @Override
@@ -103,7 +109,7 @@ public class S3UrlSignerAdapter implements StorageUrlSigner {
                 .contentLength(exactContentLength);
 
         Map<String, String> browserHeaders = new LinkedHashMap<>();
-        if (expectedSha256Base64 != null && !expectedSha256Base64.isBlank()) {
+        if (sendSha256ChecksumHeaders && expectedSha256Base64 != null && !expectedSha256Base64.isBlank()) {
             // Stage 0 verified: send checksumSHA256 ALONE (never combined with checksumAlgorithm).
             partBuilder.checksumSHA256(expectedSha256Base64);
             browserHeaders.put("x-amz-checksum-sha256", expectedSha256Base64);

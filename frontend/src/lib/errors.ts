@@ -96,6 +96,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   INCOMPLETE_MANIFEST: "Some file chunks are still missing or invalid. Resume the upload to reconcile.",
   INVALID_PART_NUMBER: "Invalid upload chunk number.",
   DIRECT_TRANSFER_DISABLED: "Direct storage transfer is unavailable; falling back to proxied transfer.",
+  DIRECT_TRANSFER_REQUIRED: "Direct upload to object storage is required in this environment.",
   UNSUPPORTED_MEDIA_TYPE: "This file type or content signature is not supported.",
   QUOTA_EXCEEDED: "You do not have enough available storage quota for this upload.",
   SIZE_MISMATCH: "The uploaded file size did not match the expected size.",

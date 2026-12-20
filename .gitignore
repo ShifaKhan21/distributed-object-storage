@@ -71,6 +71,7 @@ docker-compose.override.yml
 !**/.env.example
 !**/.env.deploy.example
 !**/.env.demo.example
+!**/.env.cloud.example
 
 # Local credential files, keys and certificates
 /secrets/

@@ -12,6 +12,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
+import software.amazon.awssdk.core.checksums.RequestChecksumCalculation;
+import software.amazon.awssdk.core.checksums.ResponseChecksumValidation;
 import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration;
 import software.amazon.awssdk.http.apache5.Apache5HttpClient;
 import software.amazon.awssdk.regions.Region;
@@ -46,7 +48,7 @@ class StorageConfiguration {
                 .maxAttempts(props.maxRetries() + 1)
                 .build();
 
-        return S3Client.builder()
+        var builder = S3Client.builder()
                 .endpointOverride(props.endpoint())
                 .region(Region.of(props.region()))
                 .credentialsProvider(StaticCredentialsProvider.create(
@@ -61,8 +63,14 @@ class StorageConfiguration {
                         .apiCallAttemptTimeout(props.apiCallAttemptTimeout())
                         .apiCallTimeout(props.apiCallTimeout())
                         .retryStrategy(retryStrategy)
-                        .build())
-                .build();
+                        .build());
+
+        if (props.checksumWhenRequired()) {
+            // Backblaze B2 & stricter S3-compatible providers reject default SDK v2 flexible checksum headers.
+            builder.requestChecksumCalculation(RequestChecksumCalculation.WHEN_REQUIRED)
+                    .responseChecksumValidation(ResponseChecksumValidation.WHEN_REQUIRED);
+        }
+        return builder.build();
     }
 
     @Bean(destroyMethod = "close")
@@ -81,17 +89,21 @@ class StorageConfiguration {
 
     @Bean
     ObjectStoragePort objectStoragePort(S3Client s3Client, StorageProperties props) {
-        return new S3StorageAdapter(s3Client, props.bucket());
+        return new S3StorageAdapter(
+                s3Client,
+                props.bucket(),
+                props.sendSha256ChecksumHeaders(),
+                props.versionAwareDeletion());
     }
 
     @Bean
     MultipartStoragePort multipartStoragePort(S3Client s3Client, StorageProperties props) {
-        return new S3MultipartStorageAdapter(s3Client, props.bucket());
+        return new S3MultipartStorageAdapter(s3Client, props.bucket(), props.sendSha256ChecksumHeaders());
     }
 
     @Bean
     StorageUrlSigner storageUrlSigner(S3Presigner s3Presigner, StorageProperties props) {
-        return new S3UrlSignerAdapter(s3Presigner, props.bucket());
+        return new S3UrlSignerAdapter(s3Presigner, props.bucket(), props.sendSha256ChecksumHeaders());
     }
 
     @Bean
@@ -112,13 +124,16 @@ class StorageConfiguration {
             if (origins.stream().anyMatch(o -> "*".equals(o) || o.contains("*"))) {
                 throw new IllegalStateException("Wildcard CORS origins are strictly forbidden on private storage bucket");
             }
+            List<String> allowedHeaders = props.sendSha256ChecksumHeaders()
+                    ? List.of("Content-Type", "x-amz-checksum-sha256")
+                    : List.of("Content-Type");
             s3Client.putBucketCors(PutBucketCorsRequest.builder()
                     .bucket(props.bucket())
                     .corsConfiguration(CORSConfiguration.builder()
                             .corsRules(CORSRule.builder()
                                     .allowedOrigins(origins)
                                     .allowedMethods("GET", "PUT", "HEAD")
-                                    .allowedHeaders("Content-Type", "x-amz-checksum-sha256")
+                                    .allowedHeaders(allowedHeaders)
                                     .exposeHeaders("ETag")
                                     .maxAgeSeconds(300)
                                     .build())

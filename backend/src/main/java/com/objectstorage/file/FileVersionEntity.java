@@ -62,6 +62,9 @@ class FileVersionEntity implements Persistable<UUID> {
     @Column(name = "sha256_hex")
     private String sha256Hex;
 
+    @Column(name = "provider_version_id", length = MAX_OBJECT_KEY_LENGTH)
+    private String providerVersionId;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "version_state", nullable = false)
     private FileVersionState versionState;
@@ -277,6 +280,24 @@ class FileVersionEntity implements Persistable<UUID> {
 
     String getSha256Hex() {
         return sha256Hex;
+    }
+
+    String getProviderVersionId() {
+        return providerVersionId;
+    }
+
+    void recordProviderVersionId(String rawVersionId) {
+        if (rawVersionId == null) {
+            return;
+        }
+        String trimmed = rawVersionId.trim();
+        if (trimmed.isEmpty() || "null".equalsIgnoreCase(trimmed)) {
+            return;
+        }
+        if (trimmed.length() > MAX_OBJECT_KEY_LENGTH) {
+            throw new IllegalArgumentException("providerVersionId exceeds maximum length");
+        }
+        this.providerVersionId = trimmed;
     }
 
     FileVersionState getVersionState() {

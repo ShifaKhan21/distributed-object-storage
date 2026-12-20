@@ -276,6 +276,22 @@ public class FileLifecycleService {
     }
 
     /**
+     * Records the optional provider version ID returned by versioned S3-compatible providers
+     * (e.g., Backblaze B2) on an existing version row inside the caller's transaction.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordProviderVersionId(UUID ownerUserId, UUID versionId, String providerVersionId) {
+        if (providerVersionId == null || providerVersionId.isBlank() || "null".equalsIgnoreCase(providerVersionId.trim())) {
+            return;
+        }
+        versionRepository.findByVersionIdAndOwnerUserId(versionId, ownerUserId)
+                .ifPresent(v -> {
+                    v.recordProviderVersionId(providerVersionId);
+                    versionRepository.saveAndFlush(v);
+                });
+    }
+
+    /**
      * Activates a pending file and version after verified storage confirmation.
      * Caller translates unique active display-name conflicts (e.g., racing uploads) cleanly.
      */

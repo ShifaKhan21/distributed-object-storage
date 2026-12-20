@@ -284,8 +284,13 @@ public class SimpleUploadService {
         //           and record UPLOAD_SUCCEEDED atomically (unique partial index prevents duplicates).
         long durationMs = elapsedMs(startNanos);
         try {
-            FileUploadResponse response = tx.execute(status -> finalizeUploadTx(
-                    cmd.ownerUserId(), prepared, actualSha256Hex, countingStream.bytesRead(), durationMs));
+        FileUploadResponse response = tx.execute(status -> finalizeUploadTx(
+                cmd.ownerUserId(),
+                prepared,
+                actualSha256Hex,
+                putResult.value() != null ? putResult.value().versionId() : null,
+                countingStream.bytesRead(),
+                durationMs));
             return new UploadResult(false, response);
         } catch (DataIntegrityViolationException ex) {
             if (isConstraint(ex, PG_UNIQUE_VIOLATION, UQ_ACTIVE_FILENAME)) {
@@ -437,6 +442,7 @@ public class SimpleUploadService {
     private FileUploadResponse finalizeUploadTx(UUID ownerUserId,
                                                 PreparedUpload prepared,
                                                 String actualSha256Hex,
+                                                String providerVersionId,
                                                 long bytesTransferred,
                                                 long durationMs) {
         if (!authService.isUserActive(ownerUserId)) {
@@ -463,6 +469,7 @@ public class SimpleUploadService {
                     actualSha256Hex,
                     prepared.expectedActiveVersionId(),
                     prepared.expectedLockVersion());
+            fileLifecycleService.recordProviderVersionId(ownerUserId, prepared.versionId(), providerVersionId);
             quotaService.convertUploadReservationAndReplaceActive(
                     ownerUserId, prepared.uploadId(), activation.previousActiveBytes());
             if (activation.prunedBytes() > 0L) {
@@ -485,6 +492,7 @@ public class SimpleUploadService {
 
         FileUploadResponse response = fileLifecycleService.finalizeSimpleUpload(
                 ownerUserId, prepared.fileId(), prepared.versionId(), actualSha256Hex);
+        fileLifecycleService.recordProviderVersionId(ownerUserId, prepared.versionId(), providerVersionId);
         quotaService.convertUploadReservationToActive(ownerUserId, prepared.uploadId());
         session.complete(prepared.fencingToken(), nowMicros());
         uploadSessionRepository.saveAndFlush(session);

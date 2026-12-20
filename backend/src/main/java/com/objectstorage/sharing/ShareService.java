@@ -104,7 +104,8 @@ public class ShareService {
             String displayName,
             String objectKey,
             String contentType,
-            long sizeBytes
+            long sizeBytes,
+            Instant expiresAt
     ) {
         @Override
         public String toString() {
@@ -363,7 +364,7 @@ public class ShareService {
 
         return new PublicDownloadTarget(
                 (UUID) r[0], (UUID) r[5], (UUID) r[8], (String) r[6],
-                (String) r[9], (String) r[10], (Long) r[11]);
+                (String) r[9], (String) r[10], (Long) r[11], expiresAt);
     }
 
     private static Duration parseExpiry(String raw) {
@@ -391,7 +392,7 @@ public class ShareService {
         return clock.instant().truncatedTo(ChronoUnit.MICROS);
     }
 
-    private static ApiException shareUnavailable() {
+    static ApiException shareUnavailable() {
         return new ApiException(
                 HttpStatus.GONE,
                 "share-unavailable",

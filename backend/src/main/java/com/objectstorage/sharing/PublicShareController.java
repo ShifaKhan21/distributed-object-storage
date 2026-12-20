@@ -9,9 +9,12 @@ import com.objectstorage.identity.InMemoryRateLimiter;
 import com.objectstorage.sharing.ShareService.PublicDownloadTarget;
 import com.objectstorage.storage.ObjectStoragePort;
 import com.objectstorage.storage.ObjectStreamHandle;
+import com.objectstorage.storage.StorageProperties;
 import com.objectstorage.storage.StorageResult;
+import com.objectstorage.storage.StorageUrlSigner;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -24,6 +27,7 @@ import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBo
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.Objects;
 
@@ -44,15 +48,24 @@ class PublicShareController {
     private final ActivityService activityService;
     private final InMemoryRateLimiter rateLimiter;
     private final ObjectProvider<ObjectStoragePort> storagePortProvider;
+    private final ObjectProvider<StorageProperties> storagePropertiesProvider;
+    private final ObjectProvider<StorageUrlSigner> urlSignerProvider;
+    private final Clock clock;
 
     PublicShareController(ShareService shareService,
                           ActivityService activityService,
                           InMemoryRateLimiter rateLimiter,
-                          ObjectProvider<ObjectStoragePort> storagePortProvider) {
+                          ObjectProvider<ObjectStoragePort> storagePortProvider,
+                          ObjectProvider<StorageProperties> storagePropertiesProvider,
+                          ObjectProvider<StorageUrlSigner> urlSignerProvider,
+                          Clock clock) {
         this.shareService = Objects.requireNonNull(shareService);
         this.activityService = Objects.requireNonNull(activityService);
         this.rateLimiter = Objects.requireNonNull(rateLimiter);
         this.storagePortProvider = Objects.requireNonNull(storagePortProvider);
+        this.storagePropertiesProvider = Objects.requireNonNull(storagePropertiesProvider);
+        this.urlSignerProvider = Objects.requireNonNull(urlSignerProvider);
+        this.clock = Objects.requireNonNull(clock);
     }
 
     @GetMapping("/{token}")
@@ -65,8 +78,32 @@ class PublicShareController {
             throw new RateLimitExceededException(decision.retryAfterSeconds());
         }
 
-        // Read-only DB validation completes BEFORE opening storage stream.
+        // Read-only DB validation completes BEFORE opening storage stream or signing URL.
         PublicDownloadTarget target = shareService.resolvePublicShare(token);
+
+        StorageProperties props = storagePropertiesProvider.getIfAvailable();
+        StorageUrlSigner signer = urlSignerProvider.getIfAvailable();
+        if (props != null && props.directOnlyTransfers() && props.directDownloadsEnabled() && signer != null) {
+            // Presigned URL TTL must never exceed 120 seconds OR the remaining share lifetime.
+            long remainingSeconds = Duration.between(clock.instant(), target.expiresAt()).toSeconds();
+            if (remainingSeconds <= 0L) {
+                throw ShareService.shareUnavailable();
+            }
+            Duration presignedTtl = Duration.ofSeconds(Math.min(120L, remainingSeconds));
+            // Cloud mode: redirect directly to short-lived pre-signed storage GET URL (zero bytes through Vercel).
+            activityService.recordEventBestEffort(
+                    target.ownerUserId(), target.fileId(), target.versionId(), null, target.displayName(),
+                    ActivityEventType.SHARE_PUBLIC_DOWNLOAD_REQUESTED, target.sizeBytes(), null, null);
+            var signed = signer.presignDownload(
+                    target.objectKey(), target.displayName(), target.contentType(), presignedTtl);
+            return ResponseEntity.status(HttpStatus.FOUND)
+                    .location(signed.url())
+                    .cacheControl(CacheControl.noStore())
+                    .header("Pragma", "no-cache")
+                    .header("Referrer-Policy", "no-referrer")
+                    .header("X-Content-Type-Options", "nosniff")
+                    .build();
+        }
 
         ObjectStoragePort storage = storagePortProvider.getIfAvailable();
         if (storage == null) {

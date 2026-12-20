@@ -8,7 +8,7 @@ import java.util.List;
 
 /**
  * Explicit S3-compatible object storage configuration with separate internal and browser-reachable
- * endpoints and explicit direct-transfer feature flags.
+ * endpoints, provider-compatible checksum controls, and explicit direct-transfer feature flags.
  * Never falls back to implicit AWS cloud credentials or real AWS endpoints.
  */
 @ConfigurationProperties(prefix = "storage.s3")
@@ -21,8 +21,12 @@ public record StorageProperties(
         String accessKey,
         String secretKey,
         boolean pathStyleAccess,
+        Boolean checksumWhenRequired,
+        Boolean sendSha256ChecksumHeaders,
+        Boolean versionAwareDeletion,
         boolean directDownloadsEnabled,
         boolean directUploadsEnabled,
+        Boolean directOnlyTransfers,
         boolean autoConfigureCors,
         List<String> corsAllowedOrigins,
         Duration connectTimeout,
@@ -34,6 +38,19 @@ public record StorageProperties(
     public StorageProperties {
         if (publicEndpoint == null) {
             publicEndpoint = endpoint;
+        }
+        // Preserve Stage 0 SeaweedFS 4.58 defaults whenever properties are omitted.
+        if (checksumWhenRequired == null) {
+            checksumWhenRequired = Boolean.FALSE;
+        }
+        if (sendSha256ChecksumHeaders == null) {
+            sendSha256ChecksumHeaders = Boolean.TRUE;
+        }
+        if (versionAwareDeletion == null) {
+            versionAwareDeletion = Boolean.FALSE;
+        }
+        if (directOnlyTransfers == null) {
+            directOnlyTransfers = Boolean.FALSE;
         }
         if (corsAllowedOrigins == null) {
             corsAllowedOrigins = List.of();
@@ -67,8 +84,12 @@ public record StorageProperties(
                 + ", region='" + region + '\''
                 + ", bucket='" + bucket + '\''
                 + ", pathStyleAccess=" + pathStyleAccess
+                + ", checksumWhenRequired=" + checksumWhenRequired
+                + ", sendSha256ChecksumHeaders=" + sendSha256ChecksumHeaders
+                + ", versionAwareDeletion=" + versionAwareDeletion
                 + ", directDownloadsEnabled=" + directDownloadsEnabled
                 + ", directUploadsEnabled=" + directUploadsEnabled
+                + ", directOnlyTransfers=" + directOnlyTransfers
                 + ", accessKey=[REDACTED], secretKey=[REDACTED]}";
     }
 }
