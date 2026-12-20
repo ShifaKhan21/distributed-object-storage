@@ -1,0 +1,203 @@
+# ==============================================================================
+# Vaultora — Deployment Docker Compose (isolated from dev compose.yaml)
+# Single-server, budget-VPS-friendly packaging:
+#   Nginx (unprivileged SPA + /api proxy + S3 gateway) -> Spring Boot 4 (Java 21)
+#   -> PostgreSQL 17.12 (internal only) + SeaweedFS 4.58 (internal only)
+#
+# Usage (local isolated verification):
+#   docker compose -f compose.deploy.yaml --env-file .env.deploy up -d --build
+#
+# Usage (production HTTPS overlay):
+#   docker compose -f compose.deploy.yaml -f compose.https.yaml --env-file .env.deploy up -d --build
+# ==============================================================================
+
+name: vaultora-deploy
+
+services:
+  postgres:
+    image: postgres:17.12-alpine
+    restart: unless-stopped
+    stop_grace_period: 30s
+    mem_limit: 512m
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env.deploy}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env.deploy}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.deploy}
+    volumes:
+      - deploy_postgres_data:/var/lib/postgresql/data
+    networks:
+      - data_net
+    # No host ports exposed — accessible strictly inside internal data_net.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.58
+    restart: unless-stopped
+    stop_grace_period: 30s
+    mem_limit: 512m
+    command: ["mini", "-dir=/data", "-s3.port=8333"]
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:?Set S3_ACCESS_KEY in .env.deploy}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:?Set S3_SECRET_KEY in .env.deploy}
+    volumes:
+      - deploy_seaweedfs_data:/data
+    networks:
+      - data_net
+      - edge_net
+    # No host ports exposed — master/filer/metrics stay private; browser S3 traffic
+    # flows strictly through the locked-down Nginx storage gateway server block.
+    healthcheck:
+      test: ["CMD-SHELL", "wget -S --spider http://127.0.0.1:8333/ 2>&1 | grep -qE 'HTTP/[0-9.]+ (200|403)'"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  # Safe, repeatable bucket initializer using standard S3 SigV4 (no master/filer coupling).
+  # Checks HEAD first, creates only if absent, and verifies final HEAD 200.
+  # Credentials are piped via curl stdin (-K -) so they never appear in process argv.
+  storage-init:
+    image: chrislusf/seaweedfs:4.58
+    restart: "no"
+    depends_on:
+      seaweedfs:
+        condition: service_healthy
+    networks:
+      - data_net
+    environment:
+      S3_BUCKET: ${S3_BUCKET:?Set S3_BUCKET in .env.deploy}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?Set S3_ACCESS_KEY in .env.deploy}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?Set S3_SECRET_KEY in .env.deploy}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        url="http://seaweedfs:8333/$${S3_BUCKET}"
+        sig="aws:amz:$${S3_REGION}:s3"
+        s3_req() {
+          printf 'user = "%s:%s"\n' "$${S3_ACCESS_KEY}" "$${S3_SECRET_KEY}" \
+            | curl -sS -K - -o /dev/null -w "%{http_code}" --aws-sigv4 "$${sig}" "$$@" "$${url}"
+        }
+        code=$$(s3_req -I)
+        if [ "$${code}" = "200" ]; then
+          echo "Bucket already exists: $${S3_BUCKET}"
+          exit 0
+        fi
+        put_code=$$(s3_req -X PUT)
+        if [ "$${put_code}" != "200" ] && [ "$${put_code}" != "409" ]; then
+          echo "ERROR: Bucket creation failed with HTTP $${put_code}" >&2
+          exit 1
+        fi
+        verify_code=$$(s3_req -I)
+        if [ "$${verify_code}" = "200" ]; then
+          echo "Bucket verified: $${S3_BUCKET}"
+          exit 0
+        fi
+        echo "ERROR: Bucket verification failed with HTTP $${verify_code}" >&2
+        exit 1
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: vaultora-backend:0.1.0-local
+    restart: unless-stopped
+    stop_grace_period: 35s
+    mem_limit: 1024m
+    depends_on:
+      postgres:
+        condition: service_healthy
+      seaweedfs:
+        condition: service_healthy
+      storage-init:
+        condition: service_completed_successfully
+    environment:
+      SERVER_PORT: 8080
+      SHUTDOWN_TIMEOUT: ${SHUTDOWN_TIMEOUT:-30s}
+      FORWARD_HEADERS_STRATEGY: ${FORWARD_HEADERS_STRATEGY:-native}
+      JAVA_OPTS: ${JAVA_OPTS:--XX:+UseContainerSupport -XX:MaxRAMPercentage=70.0 -XX:InitialRAMPercentage=25.0 -XX:+ExitOnOutOfMemoryError -Djava.security.egd=file:/dev/./urandom}
+      DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB in .env.deploy}
+      DB_USERNAME: ${POSTGRES_USER:?Set POSTGRES_USER in .env.deploy}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.deploy}
+      DB_POOL_MAX_SIZE: ${DB_POOL_MAX_SIZE:-10}
+      DB_POOL_MIN_IDLE: ${DB_POOL_MIN_IDLE:-2}
+      STORAGE_S3_ENABLED: "true"
+      S3_ENDPOINT: http://seaweedfs:8333
+      S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:?Set S3_PUBLIC_ENDPOINT in .env.deploy}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_BUCKET: ${S3_BUCKET:?Set S3_BUCKET in .env.deploy}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?Set S3_ACCESS_KEY in .env.deploy}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?Set S3_SECRET_KEY in .env.deploy}
+      S3_PATH_STYLE_ACCESS: ${S3_PATH_STYLE_ACCESS:-true}
+      S3_AUTO_CONFIGURE_CORS: ${S3_AUTO_CONFIGURE_CORS:-true}
+      S3_CORS_ALLOWED_ORIGINS: ${S3_CORS_ALLOWED_ORIGINS:?Set S3_CORS_ALLOWED_ORIGINS in .env.deploy}
+      DIRECT_DOWNLOADS_ENABLED: ${DIRECT_DOWNLOADS_ENABLED:-true}
+      DIRECT_UPLOADS_ENABLED: ${DIRECT_UPLOADS_ENABLED:-true}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:?Set SESSION_COOKIE_SECURE in .env.deploy}
+      APP_PUBLIC_BASE_URL: ${APP_PUBLIC_BASE_URL:?Set APP_PUBLIC_BASE_URL in .env.deploy}
+      ADMIN_BOOTSTRAP_EMAIL: ${ADMIN_BOOTSTRAP_EMAIL:-}
+      CLEANUP_WORKER_ENABLED: ${CLEANUP_WORKER_ENABLED:-true}
+      CLEANUP_POLL_INTERVAL_MS: ${CLEANUP_POLL_INTERVAL_MS:-10000}
+      MULTIPART_WORKER_ENABLED: ${MULTIPART_WORKER_ENABLED:-true}
+      MULTIPART_VERIFY_POLL_MS: ${MULTIPART_VERIFY_POLL_MS:-5000}
+      MULTIPART_EXPIRY_POLL_MS: ${MULTIPART_EXPIRY_POLL_MS:-60000}
+      APP_LOG_LEVEL: ${APP_LOG_LEVEL:-INFO}
+    networks:
+      - edge_net
+      - data_net
+    # No host ports exposed — reachable strictly through Nginx on edge_net.
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health | grep -q '\"status\":\"UP\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+
+  nginx:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    image: vaultora-frontend:0.1.0-local
+    restart: unless-stopped
+    stop_grace_period: 15s
+    mem_limit: 128m
+    depends_on:
+      backend:
+        condition: service_healthy
+      seaweedfs:
+        condition: service_healthy
+    environment:
+      NGINX_ENVSUBST_FILTER: "^(BACKEND_|SEAWEEDFS_|S3_|VAULTORA_)"
+      BACKEND_UPSTREAM: http://backend:8080
+      SEAWEEDFS_UPSTREAM: http://seaweedfs:8333
+      S3_BUCKET: ${S3_BUCKET:?Set S3_BUCKET in .env.deploy}
+      S3_PUBLIC_ORIGIN: ${S3_PUBLIC_ENDPOINT:?Set S3_PUBLIC_ENDPOINT in .env.deploy}
+      VAULTORA_HTTP_PORT: 8080
+      VAULTORA_STORAGE_PROXY_PORT: 8334
+    ports:
+      - "${APP_BIND_ADDR:-127.0.0.1}:${APP_HOST_PORT:-8088}:8080"
+      - "${S3_PROXY_BIND_ADDR:-127.0.0.1}:${S3_PROXY_HOST_PORT:-8334}:8334"
+    networks:
+      - edge_net
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz | grep -q '^ok$'"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+volumes:
+  deploy_postgres_data:
+  deploy_seaweedfs_data:
+
+networks:
+  edge_net:
+    driver: bridge
+  data_net:
+    driver: bridge
+    internal: true

@@ -29,6 +29,9 @@ spring:
     locations: classpath:db/migration
     baseline-on-migrate: false
 
+  lifecycle:
+    timeout-per-shutdown-phase: ${SHUTDOWN_TIMEOUT:30s}
+
   session:
     timeout: ${SESSION_IDLE_TIMEOUT:24h}
     jdbc:
@@ -53,6 +56,8 @@ storage:
 
 server:
   port: ${SERVER_PORT:8080}
+  shutdown: graceful
+  forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:none}
   tomcat:
     # Allow Tomcat to cleanly drain rejected 8 MiB multipart chunks so HTTP/1.1 clients read 409/422 JSON instead of TCP RST.
     max-swallow-size: 16MB
