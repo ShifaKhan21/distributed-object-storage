@@ -426,7 +426,7 @@ export function FilesPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-border bg-secondary/40 text-xs font-medium text-muted-foreground">
+                <tr className="border-b border-border bg-muted/60 text-xs font-medium text-muted-foreground">
                   <th className="px-4 py-2.5">Name</th>
                   <th className="hidden sm:table-cell px-4 py-2.5 w-28">Size</th>
                   <th className="hidden md:table-cell px-4 py-2.5 w-40">Last modified</th>
@@ -513,8 +513,9 @@ export function FilesPage() {
             >
               <button
                 type="button"
+                aria-label={`Open details for ${file.displayName}`}
                 onClick={() => handleOpenDetails(file)}
-                className="flex h-32 w-full items-center justify-center border-b border-border bg-secondary/40 overflow-hidden cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                className="flex h-32 w-full items-center justify-center border-b border-border bg-muted/75 overflow-hidden cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
               >
                 <FileThumbnail file={file} />
               </button>
@@ -609,6 +610,7 @@ export function FilesPage() {
       <input
         ref={newVersionInputRef}
         type="file"
+        aria-label="Upload new version file"
         accept={ACCEPT_ATTRIBUTE}
         onChange={handleNewVersionPicked}
         className="hidden"

@@ -12,15 +12,15 @@ const STORAGE_KEY = "vaultora-theme";
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
 function getInitialTheme(): Theme {
-  if (typeof window === "undefined") return "dark";
+  if (typeof window === "undefined") return "light";
   try {
     const stored = window.localStorage.getItem(STORAGE_KEY);
     if (stored === "light" || stored === "dark") return stored;
   } catch {
     // ignore storage failures
   }
-  // Dark mode is the default for new visitors.
-  return "dark";
+  // Light mode (Deep Burgundy sidebar + Porcelain Blush canvas) is the primary default identity.
+  return "light";
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {

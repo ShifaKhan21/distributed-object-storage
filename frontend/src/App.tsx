@@ -1,8 +1,10 @@
 import { lazy, Suspense } from "react";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "sonner";
+import { DocumentTitleManager } from "@/components/DocumentTitleManager";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { NotFoundPage } from "@/components/NotFoundPage";
 import { ThemeProvider, useTheme } from "@/components/ThemeProvider";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ActivityPage } from "@/features/activity/ActivityPage";
@@ -124,8 +126,9 @@ export default function App() {
                     </Route>
                   </Route>
 
-                  <Route path="*" element={<Navigate to="/" replace />} />
+                  <Route path="*" element={<NotFoundPage />} />
                 </Routes>
+                <DocumentTitleManager />
                 <ThemedToaster />
               </ScopedUploadProvider>
             </AuthProvider>

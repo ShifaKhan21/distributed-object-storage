@@ -115,12 +115,14 @@ export function MetricCard({
   icon?: React.ReactNode;
 }) {
   return (
-    <div className="rounded-xl border border-border bg-card p-4 space-y-1.5">
+    <div className="rounded-xl border border-border bg-card p-4 shadow-subtle space-y-1.5">
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-medium text-muted-foreground">{label}</span>
         {icon}
       </div>
-      <p className="text-2xl font-semibold tracking-[-0.025em] text-foreground tabular-nums">{value}</p>
+      <p className="font-display text-[26px] font-semibold leading-tight tracking-[-0.03em] text-foreground tabular-nums">
+        {value}
+      </p>
       {sub && <p className="text-[11px] text-muted-foreground tabular-nums">{sub}</p>}
     </div>
   );

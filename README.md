@@ -25,7 +25,7 @@
 </div>
 
 <p align="center">
-  <img src="docs/assets/dashboard-dark.png" alt="Vaultora populated My Files dashboard in dark mode" width="100%" />
+  <img src="docs/assets/dashboard-dark.png" alt="Vaultora populated My Files dashboard in the Deep Burgundy and Porcelain Blush theme" width="100%" />
 </p>
 
 ---
@@ -51,7 +51,7 @@ All screenshots below were captured via headless Chromium against the packaged N
   <br />
   <p align="center">
     <img src="docs/assets/grid-view.png" alt="Vaultora Grid View with real image preview" width="49%" />
-    <img src="docs/assets/upload-manager.png" alt="Vaultora multipart upload manager showing a real 105 MiB upload paused at 2 of 14 parts" width="49%" />
+    <img src="docs/assets/upload-manager.png" alt="Vaultora multipart upload manager showing a real 105 MiB upload paused at 4 of 14 parts" width="49%" />
   </p>
 </details>
 
@@ -302,7 +302,7 @@ All checks below were run locally on **December 20, 2026** against the packaged 
 - **Frontend checks:** `npm run typecheck`, `npm run lint` (`0` errors/warnings), and `npm run build` (`vite build`, zero hardcoded dev URLs inside packaged static assets).
 - **Packaged Nginx browser verification (Playwright Chromium on `http://127.0.0.1:8088`):** Passed SPA deep-route refresh, registration/login with CSRF and session cookies, proxied upload, direct signed download with SHA-256 verification, rename, versioning, share creation and post-revoke `410 Gone`, recycle bin restore, non-admin `/admin` blocking, and `0` CSP violations.
 - **Direct `105 MiB` multipart transfer:** `14` parts uploaded directly through the Nginx S3 gateway (`:8334`) with `network_bytes_transferred = 0` on the backend JVM, CORS preflight allowed (`200`) for the app origin and rejected (`403`) for an untrusted origin, background `UPLOAD_VERIFICATION` `SUCCEEDED`, and streaming download SHA-256 verified byte-for-byte.
-- **Pause/resume verification:** Real `105 MiB` browser upload paused mid-transfer at `16.0 MiB / 105 MiB` (`2/14` parts) and confirmed server-side resumable state.
+- **Pause/resume verification:** Real `105 MiB` browser upload paused mid-transfer at `32.0 MiB / 105 MiB` (`4/14` parts) and confirmed server-side resumable state.
 - **Persistence & log safety across container restarts:** After restarting `postgres`, `seaweedfs`, and `backend` (and recreating `nginx`), login succeeded, both persisted files (`deploy-doc.txt` v2 and `105 MiB` multipart file) matched expected SHA-256 digests, quota reconciled exactly (`110,100,522` bytes committed, `0` reserved), and Nginx access logs redacted both public share tokens (`/api/v1/public/shares/REDACTED`) and query strings (`X-Amz-Signature` absent).
 - **Observed idle container memory (`docker stats --no-stream`):** Nginx `14.01 MiB`, backend JVM `396 MiB`, PostgreSQL `28.34 MiB`, SeaweedFS `186.3 MiB` (`~625 MiB` total idle).
 

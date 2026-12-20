@@ -14,34 +14,36 @@ export function AuthLayout({
 }) {
   return (
     <div className="grid min-h-screen bg-background lg:grid-cols-[minmax(0,1.08fr)_minmax(0,1fr)]">
-      {/* Desktop architectural artwork panel */}
+      {/* Desktop Deep Burgundy editorial panel */}
       <div className="hidden lg:block">
         <AuthArtwork />
       </div>
 
       {/* Focused authentication column */}
-      <div className="flex flex-col">
-        <header className="flex items-center justify-between px-6 py-4 lg:px-10">
-          <VaultoraLogo />
-          <ThemeToggle />
+      <div className="flex flex-col bg-background">
+        <header className="flex items-center justify-between px-6 py-5 lg:px-10">
+          <div className="lg:hidden">
+            <VaultoraLogo size="sm" />
+          </div>
+          <div className="ml-auto">
+            <ThemeToggle />
+          </div>
         </header>
 
-        <main className="flex flex-1 items-center justify-center px-5 py-8 sm:px-8">
-          <div className="w-full max-w-[380px] space-y-6">
-            <div className="space-y-1.5">
-              <h1 className="text-[26px] font-semibold tracking-[-0.025em] leading-tight text-foreground">
+        <main className="flex flex-1 items-center justify-center px-6 py-8 sm:px-10">
+          <div className="w-full max-w-[390px] space-y-7">
+            <div className="space-y-2">
+              <h1 className="font-display text-[30px] font-semibold tracking-[-0.03em] leading-[1.15] text-foreground">
                 {title}
               </h1>
-              <p className="text-sm text-muted-foreground">{subtitle}</p>
+              <p className="text-[14px] leading-relaxed text-muted-foreground">{subtitle}</p>
             </div>
 
-            <div className="rounded-xl border border-border bg-card p-6 shadow-xs">
-              {children}
-            </div>
+            <div>{children}</div>
           </div>
         </main>
 
-        <footer className="px-6 py-4 text-center text-xs text-muted-foreground lg:px-10">
+        <footer className="px-6 py-5 text-center text-xs text-muted-foreground lg:px-10">
           Vaultora · Server-side sessions &amp; SHA-256 integrity verification
         </footer>
       </div>

@@ -4,22 +4,32 @@ interface VaultoraLogoProps {
   className?: string;
   showWordmark?: boolean;
   size?: "sm" | "md" | "lg";
+  /** Use "inverse" on Deep Burgundy / brand hero surfaces (sidebar, auth panel). */
+  variant?: "default" | "inverse";
 }
 
 /**
- * Original minimal geometric Vaultora mark combining an abstract V, vault frame,
- * and layered inner storage chevron. Uses only Obsidian Zinc, Porcelain White, and Mint.
+ * Custom Vaultora geometric V monogram formed from two folded storage layers
+ * with subtle negative-space depth and Manrope bold wordmark.
  */
 export function VaultoraLogo({
   className,
   showWordmark = true,
   size = "md",
+  variant = "default",
 }: VaultoraLogoProps) {
   const iconSize = size === "sm" ? "h-6 w-6" : size === "lg" ? "h-8 w-8" : "h-7 w-7";
-  const textSize = size === "sm" ? "text-sm" : size === "lg" ? "text-lg" : "text-[15px]";
+  const textSize = size === "sm" ? "text-[16px]" : size === "lg" ? "text-[22px]" : "text-[18px]";
+
+  // Primary front fold & secondary rear fold colours tuned for light, dark, and inverse surfaces.
+  const frontFoldClass = variant === "inverse" ? "text-brand-blush" : "text-primary";
+  const rearFoldClass =
+    variant === "inverse"
+      ? "text-brand-rose"
+      : "text-brand-rose dark:text-brand-wine";
 
   return (
-    <span className={cn("inline-flex items-center gap-2.5 select-none", className)}>
+    <span className={cn("inline-flex items-center gap-2 select-none", className)}>
       <svg
         xmlns="http://www.w3.org/2000/svg"
         viewBox="0 0 32 32"
@@ -27,33 +37,27 @@ export function VaultoraLogo({
         aria-hidden="true"
         className={cn(iconSize, "shrink-0")}
       >
-        <rect
-          x="0.75"
-          y="0.75"
-          width="30.5"
-          height="30.5"
-          rx="7"
-          className="fill-[#09090B] stroke-border-strong"
-          strokeWidth="1.25"
-        />
+        {/* Secondary rear folded storage plane */}
         <path
-          d="M7.5 10.5L16 23.5L24.5 10.5"
-          stroke="#5EEAD4"
-          strokeWidth="2.2"
-          strokeLinecap="square"
-          strokeLinejoin="miter"
+          d="M20.4 6.5H27.4L19.6 25.5H15.6L20.4 6.5Z"
+          fill="currentColor"
+          className={rearFoldClass}
         />
+        {/* Primary front folded storage plane */}
         <path
-          d="M11 8.5L16 16.2L21 8.5"
-          stroke="#FAFAFA"
-          strokeWidth="1.5"
-          strokeLinecap="square"
-          strokeLinejoin="miter"
+          d="M4.6 6.5H11.6L16.4 25.5H12.4L4.6 6.5Z"
+          fill="currentColor"
+          className={frontFoldClass}
         />
-        <path d="M13 8.5H19" stroke="#52525B" strokeWidth="1.2" />
       </svg>
       {showWordmark && (
-        <span className={cn("font-semibold tracking-[-0.02em] text-foreground", textSize)}>
+        <span
+          className={cn(
+            "font-display font-bold leading-none tracking-[-0.03em]",
+            variant === "inverse" ? "text-sidebar-foreground" : "text-foreground",
+            textSize
+          )}
+        >
           Vaultora
         </span>
       )}

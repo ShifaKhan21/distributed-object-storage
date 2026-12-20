@@ -160,9 +160,9 @@ export default function AdminOverviewPage() {
                       fontSize: "12px",
                     }}
                   />
-                  <Bar dataKey="uploadsSucceeded" name="Uploads OK" fill="var(--chart-primary)" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="downloadsCompleted" name="Downloads OK" fill="var(--chart-secondary)" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="uploadsFailed" name="Upload Failures" fill="#ef4444" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="uploadsSucceeded" name="Uploads OK" fill="var(--chart-primary)" stroke="var(--chart-tertiary)" strokeWidth={0.5} radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="downloadsCompleted" name="Downloads OK" fill="var(--chart-secondary)" stroke="var(--chart-primary)" strokeWidth={0.5} radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="uploadsFailed" name="Upload Failures" fill="var(--destructive)" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>

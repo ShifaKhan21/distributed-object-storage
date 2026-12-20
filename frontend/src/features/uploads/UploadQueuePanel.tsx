@@ -170,7 +170,7 @@ export function UploadQueuePanel() {
     <>
       <aside
         aria-label="Upload manager"
-        className="fixed bottom-4 right-4 z-40 w-[calc(100%-2rem)] max-w-md overflow-hidden rounded-xl border border-border bg-card shadow-xl"
+        className="fixed bottom-4 right-4 z-40 w-[calc(100%-2rem)] max-w-md overflow-hidden rounded-xl border border-border bg-card shadow-panel"
       >
         <div className="flex items-center justify-between gap-2 border-b border-border bg-secondary/40 px-4 py-2.5">
           <div className="flex items-center gap-1 rounded-lg bg-background/70 p-0.5">

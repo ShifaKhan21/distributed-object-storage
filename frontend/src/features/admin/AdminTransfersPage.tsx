@@ -72,8 +72,8 @@ export default function AdminTransfersPage() {
                 <XAxis dataKey="date" tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} />
                 <YAxis tickFormatter={(v: number) => formatBytes(v)} tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} />
                 <Tooltip formatter={(value) => formatBytes(Number(value ?? 0))} contentStyle={{ backgroundColor: "var(--card)", borderColor: "var(--border)", borderRadius: "0.5rem", fontSize: "12px" }} />
-                <Bar dataKey="incomingBytes" name="Incoming" fill="var(--chart-primary)" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="outgoingBytes" name="Outgoing" fill="var(--chart-secondary)" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="incomingBytes" name="Incoming" fill="var(--chart-primary)" stroke="var(--chart-tertiary)" strokeWidth={0.5} radius={[4, 4, 0, 0]} />
+                <Bar dataKey="outgoingBytes" name="Outgoing" fill="var(--chart-secondary)" stroke="var(--chart-primary)" strokeWidth={0.5} radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>

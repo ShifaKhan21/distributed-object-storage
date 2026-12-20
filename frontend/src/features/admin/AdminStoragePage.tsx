@@ -75,7 +75,7 @@ export default function AdminStoragePage() {
                   <XAxis dataKey="name" tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} />
                   <YAxis tickFormatter={(v: number) => formatBytes(v)} tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} />
                   <Tooltip formatter={(value) => formatBytes(Number(value ?? 0))} contentStyle={{ backgroundColor: "var(--card)", borderColor: "var(--border)", borderRadius: "0.5rem", fontSize: "12px" }} />
-                  <Bar dataKey="bytes" name="Bytes" fill="var(--chart-primary)" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="bytes" name="Bytes" fill="var(--chart-primary)" stroke="var(--chart-tertiary)" strokeWidth={0.5} radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>

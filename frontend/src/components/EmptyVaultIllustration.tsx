@@ -1,44 +1,47 @@
 /**
  * Original geometric layered-storage SVG illustration for empty Vaultora states.
- * Thin zinc outlines with restrained mint accents — zero clutter.
+ * Drawn strictly with brand burgundy, wine, and dusty rose semantic tokens.
  */
-export function EmptyVaultIllustration({ className = "h-28 w-44" }: { className?: string }) {
+export function EmptyVaultIllustration({ className = "h-32 w-48" }: { className?: string }) {
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 220 130"
+      viewBox="0 0 240 144"
       fill="none"
       aria-hidden="true"
       className={className}
     >
-      {/* Subtle architectural layers */}
+      {/* Base archival plate */}
       <path
-        d="M52 94L110 118L168 94L110 70L52 94Z"
-        className="stroke-border-strong fill-card"
+        d="M52 104L120 132L188 104L120 76L52 104Z"
+        className="fill-muted stroke-border-strong"
         strokeWidth="1.25"
       />
+      {/* Middle versioned plate */}
       <path
-        d="M52 72L110 96L168 72L110 48L52 72Z"
-        className="stroke-border-strong fill-background"
+        d="M62 78L120 102L178 78L120 54L62 78Z"
+        className="fill-card stroke-border-strong"
         strokeWidth="1.25"
       />
+      {/* Active upper vault plate */}
       <path
-        d="M52 50L110 74L168 50L110 26L52 50Z"
-        className="stroke-primary/70 fill-accent"
+        d="M72 52L120 72L168 52L120 32L72 52Z"
+        className="fill-accent stroke-primary"
         strokeWidth="1.5"
       />
-      {/* Vertical corner guides */}
-      <path d="M52 50V94" className="stroke-border" strokeWidth="1" strokeDasharray="3 3" />
-      <path d="M168 50V94" className="stroke-border" strokeWidth="1" strokeDasharray="3 3" />
-      <path d="M110 74V118" className="stroke-primary/35" strokeWidth="1" />
-      {/* Center mint indicator */}
-      <circle cx="110" cy="50" r="3" className="fill-primary" />
+      {/* Structural dashed guides */}
+      <path d="M72 52V104" className="stroke-border-strong" strokeWidth="1" strokeDasharray="3 4" />
+      <path d="M168 52V104" className="stroke-border-strong" strokeWidth="1" strokeDasharray="3 4" />
+      <path d="M120 72V132" className="stroke-primary/40" strokeWidth="1" />
+      {/* Mini Vaultora V emblem */}
       <path
-        d="M94 43.5L110 50L126 43.5"
-        className="stroke-primary/40"
-        strokeWidth="1.25"
+        d="M104 46L120 58L136 46"
+        className="stroke-primary"
+        strokeWidth="1.75"
         strokeLinecap="round"
+        strokeLinejoin="round"
       />
+      <circle cx="120" cy="32" r="2.2" className="fill-primary" />
     </svg>
   );
 }

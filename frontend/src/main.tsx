@@ -1,3 +1,4 @@
+import "@fontsource-variable/manrope";
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import { StrictMode } from "react";

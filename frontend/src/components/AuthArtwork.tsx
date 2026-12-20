@@ -1,92 +1,123 @@
+import { VaultoraLogo } from "@/components/VaultoraLogo";
+
 /**
- * Original abstract layered-storage architectural artwork for split-screen auth pages.
- * Pure Obsidian Zinc + Porcelain White + Mint Emerald geometry (no fake claims or logos).
+ * Editorial Deep Burgundy panel for split-screen authentication pages.
+ * Original dimensional SVG geometry representing layered, verified object storage.
  */
 export function AuthArtwork() {
   return (
-    <div className="relative flex h-full flex-col justify-between overflow-hidden border-r border-border bg-card p-10 xl:p-12">
-      {/* Subtle geometric grid backdrop */}
+    <div className="relative flex h-full flex-col justify-between overflow-hidden bg-[#3B1D2A] p-10 text-[#F7F2F4] xl:p-14">
+      {/* Subtle architectural tonal wash & fine dusty-rose grid */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            "radial-gradient(ellipse 80% 60% at 65% 35%, rgba(107, 43, 58, 0.55) 0%, rgba(59, 29, 42, 0) 70%)",
+        }}
+      />
       <svg
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 h-full w-full opacity-[0.28]"
+        className="pointer-events-none absolute inset-0 h-full w-full opacity-[0.12]"
       >
         <defs>
-          <pattern id="vaultora-grid" width="36" height="36" patternUnits="userSpaceOnUse">
-            <path d="M 36 0 L 0 0 0 36" fill="none" stroke="currentColor" strokeWidth="0.6" className="text-border-strong" />
+          <pattern id="vaultora-burgundy-grid" width="44" height="44" patternUnits="userSpaceOnUse">
+            <path d="M 44 0 L 0 0 0 44" fill="none" stroke="#C5A3AE" strokeWidth="0.6" />
           </pattern>
         </defs>
-        <rect width="100%" height="100%" fill="url(#vaultora-grid)" />
+        <rect width="100%" height="100%" fill="url(#vaultora-burgundy-grid)" />
       </svg>
 
-      <div className="relative z-10 flex items-center gap-2 text-xs font-mono text-muted-foreground tracking-wide uppercase">
-        <span className="h-1.5 w-1.5 rounded-full bg-primary" />
-        Private Object Storage
+      {/* Top brand mark */}
+      <div className="relative z-10 flex items-center justify-between">
+        <VaultoraLogo variant="inverse" size="md" />
+        <span className="text-[11px] font-mono uppercase tracking-[0.14em] text-[#C5A3AE]">
+          Private Cloud Storage
+        </span>
       </div>
 
-      {/* Central abstract layered vault geometry */}
-      <div className="relative z-10 my-auto flex flex-col items-center py-8">
+      {/* Central dimensional layered storage composition */}
+      <div className="relative z-10 my-auto flex flex-col items-start py-10">
         <svg
           xmlns="http://www.w3.org/2000/svg"
-          viewBox="0 0 360 280"
+          viewBox="0 0 400 280"
           fill="none"
           aria-hidden="true"
-          className="w-full max-w-sm"
+          className="mb-10 w-full max-w-[380px] self-center"
         >
-          {/* Base plate */}
+          {/* Ambient back ring */}
+          <ellipse cx="200" cy="148" rx="164" ry="86" stroke="#C5A3AE" strokeOpacity="0.14" strokeWidth="1" />
+
+          {/* Lower archive plane */}
           <path
-            d="M44 198L180 256L316 198L180 140L44 198Z"
-            className="fill-background stroke-border-strong"
+            d="M46 196L200 256L354 196L200 136L46 196Z"
+            fill="#2B141E"
+            fillOpacity="0.7"
+            stroke="#C5A3AE"
+            strokeOpacity="0.32"
+            strokeWidth="1.2"
+          />
+          {/* Middle versioned plane */}
+          <path
+            d="M66 150L200 202L334 150L200 98L66 150Z"
+            fill="#6B2B3A"
+            fillOpacity="0.45"
+            stroke="#C5A3AE"
+            strokeOpacity="0.52"
             strokeWidth="1.25"
           />
-          {/* Middle version layer */}
+          {/* Active verified top plane */}
           <path
-            d="M58 156L180 208L302 156L180 104L58 156Z"
-            className="fill-card stroke-border-strong"
-            strokeWidth="1.25"
+            d="M86 104L200 148L314 104L200 60L86 104Z"
+            fill="#6B2B3A"
+            fillOpacity="0.82"
+            stroke="#C5A3AE"
+            strokeWidth="1.5"
           />
-          {/* Active verified layer */}
+
+          {/* Isometric corner guides */}
+          <path d="M86 104V196" stroke="#C5A3AE" strokeOpacity="0.28" strokeWidth="1" strokeDasharray="3 5" />
+          <path d="M314 104V196" stroke="#C5A3AE" strokeOpacity="0.28" strokeWidth="1" strokeDasharray="3 5" />
+          <path d="M200 148V256" stroke="#F7F2F4" strokeOpacity="0.22" strokeWidth="1" />
+
+          {/* Interlocking Vaultora V emblem floating on top plane */}
           <path
-            d="M72 114L180 160L288 114L180 68L72 114Z"
-            className="fill-accent stroke-primary"
-            strokeWidth="1.6"
-          />
-          {/* Structural ribs */}
-          <path d="M72 114V198" className="stroke-border-strong" strokeWidth="1" strokeDasharray="3 4" />
-          <path d="M288 114V198" className="stroke-border-strong" strokeWidth="1" strokeDasharray="3 4" />
-          <path d="M180 160V256" className="stroke-primary/40" strokeWidth="1.1" />
-          {/* Internal geometric V emblem */}
-          <path
-            d="M142 98L180 132L218 98"
-            className="stroke-primary"
+            d="M158 92L200 128L242 92"
+            stroke="#F7F2F4"
             strokeWidth="2.2"
-            strokeLinecap="square"
+            strokeLinecap="round"
+            strokeLinejoin="round"
           />
           <path
-            d="M158 92L180 112L202 92"
-            className="stroke-foreground/75"
-            strokeWidth="1.4"
-            strokeLinecap="square"
+            d="M174 86L200 108L226 86"
+            stroke="#C5A3AE"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
           />
-          {/* Checksum nodes */}
-          <circle cx="180" cy="114" r="2.5" className="fill-primary" />
-          <circle cx="72" cy="114" r="2" className="fill-primary/70" />
-          <circle cx="288" cy="114" r="2" className="fill-primary/70" />
+
+          {/* Corner integrity vertices */}
+          <circle cx="200" cy="60" r="2.5" fill="#F7F2F4" />
+          <circle cx="86" cy="104" r="2" fill="#C5A3AE" />
+          <circle cx="314" cy="104" r="2" fill="#C5A3AE" />
+          <circle cx="200" cy="148" r="2.5" fill="#C5A3AE" />
         </svg>
 
-        <div className="mt-6 max-w-sm text-center space-y-2">
-          <p className="text-lg font-medium tracking-[-0.02em] text-foreground">
-            Deterministic storage, built for clarity.
-          </p>
-          <p className="text-sm text-muted-foreground leading-relaxed">
-            Immutable object keys, SHA-256 verification, atomic quotas, and recoverable deletes in one clean workspace.
+        <div className="max-w-md space-y-3">
+          <h2 className="font-display text-[32px] font-semibold leading-[1.15] tracking-[-0.03em] text-[#F7F2F4]">
+            Your files. Always within reach.
+          </h2>
+          <p className="text-[15px] leading-relaxed text-[#C5A3AE]">
+            Store, organize and share your files from one private workspace.
           </p>
         </div>
       </div>
 
-      <div className="relative z-10 flex items-center justify-between text-[11px] font-mono text-muted-foreground">
-        <span>SHA-256</span>
-        <span>7-Day Retention</span>
-        <span>Zero Client Secrets</span>
+      {/* Restrained footer strip */}
+      <div className="relative z-10 flex items-center justify-between border-t border-[#C5A3AE]/20 pt-5 text-[11px] font-mono tracking-wide text-[#C5A3AE]">
+        <span>SHA-256 Verified</span>
+        <span>Resumable Uploads</span>
+        <span>Private by Default</span>
       </div>
     </div>
   );

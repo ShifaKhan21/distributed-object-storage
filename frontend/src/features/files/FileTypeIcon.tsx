@@ -17,7 +17,7 @@ interface FileTypeIconProps {
 }
 
 /**
- * Restrained monochrome zinc + subtle mint icon treatment (no rainbow icon tiles).
+ * Restrained burgundy/rose/charcoal file-type icons matching Vaultora's brand system.
  */
 export function FileTypeIcon({
   filename,
@@ -50,8 +50,10 @@ export function FileTypeIcon({
   return (
     <span
       className={cn(
-        "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border",
-        accent ? "bg-accent text-primary border-primary/20" : "bg-secondary text-muted-foreground",
+        "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border",
+        accent
+          ? "bg-accent text-accent-foreground border-primary/20"
+          : "bg-muted text-muted-foreground border-border",
         containerClassName
       )}
     >
