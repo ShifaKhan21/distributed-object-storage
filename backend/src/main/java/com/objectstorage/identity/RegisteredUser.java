@@ -11,10 +11,15 @@ public record RegisteredUser(
         UUID userId,
         String email,
         String accountStatus,
+        String approvalStatus,
         String role,
         Instant createdAt
 ) {
+    public RegisteredUser(UUID userId, String email, String accountStatus, String role, Instant createdAt) {
+        this(userId, email, accountStatus, ApprovalStatus.APPROVED.name(), role, createdAt);
+    }
+
     public RegisteredUser(UUID userId, String email, String accountStatus, Instant createdAt) {
-        this(userId, email, accountStatus, UserRole.USER.name(), createdAt);
+        this(userId, email, accountStatus, ApprovalStatus.APPROVED.name(), UserRole.USER.name(), createdAt);
     }
 }

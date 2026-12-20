@@ -12,6 +12,7 @@ import { AdminLayout } from "@/features/admin/AdminLayout";
 import { AdminRoute } from "@/features/admin/AdminRoute";
 import { AuthProvider, useAuth } from "@/features/auth/AuthContext";
 import { LoginPage } from "@/features/auth/LoginPage";
+import { PendingApprovalPage } from "@/features/auth/PendingApprovalPage";
 import { ProtectedRoute } from "@/features/auth/ProtectedRoute";
 import { RegisterPage } from "@/features/auth/RegisterPage";
 import { FilesPage } from "@/features/files/FilesPage";
@@ -25,6 +26,7 @@ const AdminOverviewPage = lazy(() => import("@/features/admin/AdminOverviewPage"
 const AdminUsersPage = lazy(() => import("@/features/admin/AdminUsersPage"));
 const AdminStoragePage = lazy(() => import("@/features/admin/AdminStoragePage"));
 const AdminTransfersPage = lazy(() => import("@/features/admin/AdminTransfersPage"));
+const AdminAuditPage = lazy(() => import("@/features/admin/AdminAuditPage"));
 const AdminHealthPage = lazy(() => import("@/features/admin/AdminHealthPage"));
 
 function AdminFallback() {
@@ -71,6 +73,7 @@ export default function App() {
                 <Routes>
                   <Route path="/login" element={<LoginPage />} />
                   <Route path="/register" element={<RegisterPage />} />
+                  <Route path="/pending-approval" element={<PendingApprovalPage />} />
 
                   <Route element={<ProtectedRoute />}>
                     <Route element={<AppLayout />}>
@@ -110,6 +113,14 @@ export default function App() {
                             element={
                               <Suspense fallback={<AdminFallback />}>
                                 <AdminTransfersPage />
+                              </Suspense>
+                            }
+                          />
+                          <Route
+                            path="audit"
+                            element={
+                              <Suspense fallback={<AdminFallback />}>
+                                <AdminAuditPage />
                               </Suspense>
                             }
                           />

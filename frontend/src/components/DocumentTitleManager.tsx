@@ -7,6 +7,7 @@ const DEFAULT_TITLE = "Vaultora · Private Cloud";
 const ROUTE_TITLES: Record<string, string> = {
   "/login": "Sign In · Vaultora",
   "/register": "Create Account · Vaultora",
+  "/pending-approval": "Pending Approval · Vaultora",
   "/": "My Files · Vaultora",
   "/activity": "Activity · Vaultora",
   "/shares": "Shared Links · Vaultora",
@@ -15,6 +16,7 @@ const ROUTE_TITLES: Record<string, string> = {
   "/admin/users": "Users · Vaultora Admin",
   "/admin/storage": "Storage · Vaultora Admin",
   "/admin/transfers": "Transfers · Vaultora Admin",
+  "/admin/audit": "Audit History · Vaultora Admin",
   "/admin/health": "System Health · Vaultora Admin",
 };
 

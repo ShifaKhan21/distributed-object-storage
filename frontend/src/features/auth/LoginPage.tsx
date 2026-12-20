@@ -10,7 +10,7 @@ import { ApiClientError, toApiClientError } from "@/lib/errors";
 import { useAuth } from "./AuthContext";
 
 export function LoginPage() {
-  const { login, status } = useAuth();
+  const { login, status, user } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const from = (location.state as { from?: string } | null)?.from ?? "/";
@@ -23,6 +23,9 @@ export function LoginPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   if (status === "authenticated") {
+    if (user?.approvalStatus === "PENDING_APPROVAL") {
+      return <Navigate to="/pending-approval" replace />;
+    }
     return <Navigate to={from} replace />;
   }
 
@@ -38,12 +41,25 @@ export function LoginPage() {
 
     setSubmitting(true);
     try {
-      await login({ email: trimmedEmail, password });
-      toast.success("Signed in to Vaultora");
-      navigate(from, { replace: true });
+      const signedIn = await login({ email: trimmedEmail, password });
+      if (signedIn.approvalStatus === "PENDING_APPROVAL") {
+        toast.info("Your account is still under administrator review.");
+        navigate("/pending-approval", { replace: true });
+      } else {
+        toast.success("Signed in to Vaultora");
+        navigate(from, { replace: true });
+      }
     } catch (err) {
       const apiErr = err instanceof ApiClientError ? err : toApiClientError(err);
-      if (apiErr.fieldErrors.length > 0) {
+      if (apiErr.errorCode === "ACCOUNT_REJECTED") {
+        setErrorMessage(
+          "Your registration request was not approved by an administrator. Access to Vaultora is denied."
+        );
+      } else if (apiErr.errorCode === "ACCOUNT_SUSPENDED") {
+        setErrorMessage(
+          "Your account has been suspended by an administrator. Access is currently restricted."
+        );
+      } else if (apiErr.fieldErrors.length > 0) {
         setErrorMessage(apiErr.fieldErrors[0].message);
       } else {
         setErrorMessage(apiErr.message);

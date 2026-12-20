@@ -35,8 +35,22 @@ interface UserRepository extends Repository<UserEntity, UUID> {
     @Query("SELECT u.accountStatus FROM UserEntity u WHERE u.userId = :userId")
     Optional<AccountStatus> findAccountStatusByUserId(@Param("userId") UUID userId);
 
-    @Query("SELECT u.role FROM UserEntity u WHERE u.userId = :userId AND u.accountStatus = com.objectstorage.identity.AccountStatus.ACTIVE")
+    @Query("""
+            SELECT u.role FROM UserEntity u
+            WHERE u.userId = :userId
+              AND u.accountStatus = com.objectstorage.identity.AccountStatus.ACTIVE
+              AND u.approvalStatus = com.objectstorage.identity.ApprovalStatus.APPROVED
+            """)
     Optional<UserRole> findActiveRoleByUserId(@Param("userId") UUID userId);
+
+    @Query("""
+            SELECT new com.objectstorage.identity.SessionUserState(u.accountStatus, u.approvalStatus, u.role)
+            FROM UserEntity u
+            WHERE u.userId = :userId
+            """)
+    Optional<SessionUserState> findSessionStateByUserId(@Param("userId") UUID userId);
+
+    long countByApprovalStatus(ApprovalStatus approvalStatus);
 
     default Optional<UserEntity> findByEmailNormalized(String rawEmail) {
         return findByEmail(UserEntity.normalizeEmail(rawEmail));

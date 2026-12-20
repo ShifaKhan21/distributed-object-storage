@@ -82,6 +82,19 @@ management:
 app:
   admin:
     bootstrap-email: ${ADMIN_BOOTSTRAP_EMAIL:}
+  registration:
+    enabled: ${REGISTRATION_ENABLED:true}
+    approval-required: ${REGISTRATION_APPROVAL_REQUIRED:false}
+    max-pending-accounts: ${REGISTRATION_MAX_PENDING_ACCOUNTS:500}
+  quota:
+    default-bytes: ${DEFAULT_USER_QUOTA_BYTES:2147483648}
+    platform-budget-bytes: ${PLATFORM_STORAGE_BUDGET_BYTES:7516192768}
+  demo:
+    enabled: ${DEMO_MODE_ENABLED:false}
+    user1-email: ${DEMO_USER_1_EMAIL:}
+    user1-password: ${DEMO_USER_1_PASSWORD:}
+    user2-email: ${DEMO_USER_2_EMAIL:}
+    user2-password: ${DEMO_USER_2_PASSWORD:}
   sharing:
     public-base-url: ${APP_PUBLIC_BASE_URL:http://localhost:5173}
   cleanup:

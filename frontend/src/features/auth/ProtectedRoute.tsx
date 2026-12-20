@@ -3,7 +3,7 @@ import { VaultoraLogo } from "@/components/VaultoraLogo";
 import { useAuth } from "./AuthContext";
 
 export function ProtectedRoute() {
-  const { status } = useAuth();
+  const { status, user } = useAuth();
   const location = useLocation();
 
   if (status === "loading") {
@@ -17,6 +17,10 @@ export function ProtectedRoute() {
 
   if (status === "unauthenticated") {
     return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  }
+
+  if (user?.approvalStatus === "PENDING_APPROVAL") {
+    return <Navigate to="/pending-approval" replace />;
   }
 
   return <Outlet />;

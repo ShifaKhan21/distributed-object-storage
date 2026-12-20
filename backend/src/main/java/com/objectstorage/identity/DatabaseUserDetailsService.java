@@ -45,6 +45,7 @@ class DatabaseUserDetailsService implements UserDetailsService {
                 user.getEmail(),
                 user.getPasswordHash(),
                 user.getAccountStatus() == AccountStatus.ACTIVE,
+                user.getApprovalStatus(),
                 user.getRole(),
                 user.getCreatedAt());
     }
@@ -54,14 +55,22 @@ class DatabaseUserDetailsService implements UserDetailsService {
         private final String email;
         private final String passwordHash;
         private final boolean enabled;
+        private final ApprovalStatus approvalStatus;
         private final UserRole role;
         private final Instant createdAt;
 
-        DatabaseUserDetails(UUID userId, String email, String passwordHash, boolean enabled, UserRole role, Instant createdAt) {
+        DatabaseUserDetails(UUID userId,
+                            String email,
+                            String passwordHash,
+                            boolean enabled,
+                            ApprovalStatus approvalStatus,
+                            UserRole role,
+                            Instant createdAt) {
             this.userId = userId;
             this.email = email;
             this.passwordHash = passwordHash;
             this.enabled = enabled;
+            this.approvalStatus = approvalStatus;
             this.role = role;
             this.createdAt = createdAt;
         }
@@ -72,6 +81,10 @@ class DatabaseUserDetailsService implements UserDetailsService {
 
         String email() {
             return email;
+        }
+
+        ApprovalStatus approvalStatus() {
+            return approvalStatus;
         }
 
         UserRole role() {

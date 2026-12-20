@@ -5,6 +5,7 @@ import com.objectstorage.admin.AdminAnalyticsDtos.AdminStorageAnalyticsDto;
 import com.objectstorage.admin.AdminAnalyticsDtos.AdminTransferAnalyticsDto;
 import com.objectstorage.admin.AdminAnalyticsDtos.AdminUserPageDto;
 import com.objectstorage.admin.AdminAnalyticsDtos.AdminUserRowDto;
+import com.objectstorage.admin.AdminAnalyticsDtos.AdminUserStatusCountsDto;
 import com.objectstorage.admin.AdminAnalyticsDtos.BackgroundJobSummaryDto;
 import com.objectstorage.admin.AdminAnalyticsDtos.ComponentHealthDto;
 import com.objectstorage.admin.AdminAnalyticsDtos.DailyCountPointDto;
@@ -12,6 +13,7 @@ import com.objectstorage.admin.AdminAnalyticsDtos.DailyTransferPointDto;
 import com.objectstorage.admin.AdminAnalyticsDtos.DateWindow;
 import com.objectstorage.admin.AdminAnalyticsDtos.FileCategoryBreakdownDto;
 import com.objectstorage.admin.AdminAnalyticsDtos.JvmMetricsDto;
+import com.objectstorage.admin.AdminAnalyticsDtos.PlatformBudgetDto;
 import com.objectstorage.admin.AdminAnalyticsDtos.RecentActivityItemDto;
 import com.objectstorage.admin.AdminAnalyticsDtos.StorageSummaryDto;
 import com.objectstorage.admin.AdminAnalyticsDtos.SystemHealthDto;
@@ -86,33 +88,55 @@ public class AdminAnalyticsService {
 
     @Transactional(readOnly = true)
     public AdminUserPageDto listUsers(String searchQuery, int page, int size) {
+        return listUsers(searchQuery, "ALL", page, size);
+    }
+
+    @Transactional(readOnly = true)
+    public AdminUserPageDto listUsers(String searchQuery, String statusFilter, int page, int size) {
         if (page < 1) {
             throw invalidParam("Page number must be at least 1.");
         }
         if (size < 1 || size > MAX_PAGE_SIZE) {
             throw invalidParam("Page size must be between 1 and " + MAX_PAGE_SIZE + ".");
         }
+        String normalizedStatus = normalizeStatusFilter(statusFilter);
         String pattern = buildLikePattern(searchQuery);
-        long total = pattern == null
-                ? Objects.requireNonNullElse(
-                        jdbcTemplate.queryForObject("SELECT COUNT(*) FROM users", Long.class), 0L)
-                : Objects.requireNonNullElse(
-                        jdbcTemplate.queryForObject(
-                                "SELECT COUNT(*) FROM users WHERE LOWER(email) LIKE ? ESCAPE '\\'",
-                                Long.class, pattern), 0L);
+
+        AdminUserStatusCountsDto counts = queryUserStatusCounts();
+        PlatformBudgetDto platformBudget = queryPlatformBudget();
+
+        List<String> predicates = new ArrayList<>();
+        List<Object> countParams = new ArrayList<>();
+        if (pattern != null) {
+            predicates.add("LOWER(u.email) LIKE ? ESCAPE '\\'");
+            countParams.add(pattern);
+        }
+        if (normalizedStatus != null) {
+            predicates.add("u.approval_status = ?");
+            countParams.add(normalizedStatus);
+        }
+        String whereClause = predicates.isEmpty() ? "" : "WHERE " + String.join(" AND ", predicates) + " ";
+
+        long total = Objects.requireNonNullElse(
+                jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM users u " + whereClause,
+                        Long.class,
+                        countParams.toArray()),
+                0L);
 
         int totalPages = total == 0L ? 0 : (int) ((total + size - 1L) / size);
         int offset = (page - 1) * size;
         if (total == 0L || offset >= total) {
-            return new AdminUserPageDto(List.of(), page, size, total, totalPages);
+            return new AdminUserPageDto(List.of(), page, size, total, totalPages, counts, platformBudget);
         }
 
-        String whereClause = pattern == null ? "" : "WHERE LOWER(u.email) LIKE ? ESCAPE '\\' ";
         String sql = """
                 SELECT
                     u.user_id,
                     u.email,
                     u.account_status,
+                    u.approval_status,
+                    u.approval_updated_at,
                     u.role,
                     u.created_at,
                     COALESCE(fc.active_file_count, 0) AS active_file_count,
@@ -128,32 +152,42 @@ public class AdminAnalyticsService {
                     GROUP BY owner_user_id
                 ) fc ON fc.owner_user_id = u.user_id
                 """ + whereClause + """
-                ORDER BY u.created_at DESC, u.user_id ASC
+                ORDER BY
+                    CASE WHEN u.approval_status = 'PENDING_APPROVAL' THEN 0 ELSE 1 END ASC,
+                    u.created_at DESC,
+                    u.user_id ASC
                 LIMIT ? OFFSET ?
                 """;
 
-        List<Object> params = new ArrayList<>();
-        if (pattern != null) {
-            params.add(pattern);
-        }
+        List<Object> params = new ArrayList<>(countParams);
         params.add(size);
         params.add(offset);
 
         List<AdminUserRowDto> items = jdbcTemplate.query(
                 sql,
-                (rs, rowNum) -> new AdminUserRowDto(
-                        rs.getObject("user_id", UUID.class),
-                        rs.getString("email"),
-                        rs.getString("account_status"),
-                        rs.getString("role"),
-                        rs.getTimestamp("created_at").toInstant(),
-                        rs.getLong("active_file_count"),
-                        rs.getLong("used_bytes"),
-                        rs.getLong("reserved_bytes"),
-                        rs.getLong("max_quota_bytes")),
+                (rs, rowNum) -> {
+                    long used = rs.getLong("used_bytes");
+                    long reserved = rs.getLong("reserved_bytes");
+                    long maxQuota = rs.getLong("max_quota_bytes");
+                    long available = Math.max(0L, maxQuota - used - reserved);
+                    Timestamp approvalTs = rs.getTimestamp("approval_updated_at");
+                    return new AdminUserRowDto(
+                            rs.getObject("user_id", UUID.class),
+                            rs.getString("email"),
+                            rs.getString("account_status"),
+                            rs.getString("approval_status"),
+                            approvalTs != null ? approvalTs.toInstant() : null,
+                            rs.getString("role"),
+                            rs.getTimestamp("created_at").toInstant(),
+                            rs.getLong("active_file_count"),
+                            used,
+                            reserved,
+                            maxQuota,
+                            available);
+                },
                 params.toArray());
 
-        return new AdminUserPageDto(items, page, size, total, totalPages);
+        return new AdminUserPageDto(items, page, size, total, totalPages, counts, platformBudget);
     }
 
     @Transactional(readOnly = true)
@@ -263,7 +297,11 @@ public class AdminAnalyticsService {
                     COUNT(*) FILTER (WHERE role = 'ADMIN') AS admin_users,
                     COUNT(*) FILTER (WHERE created_at >= ? AND created_at < ?) AS new_regs,
                     (SELECT COUNT(DISTINCT owner_user_id) FROM activity_events
-                     WHERE occurred_at >= ? AND occurred_at < ?) AS active_in_period
+                     WHERE occurred_at >= ? AND occurred_at < ?) AS active_in_period,
+                    COUNT(*) FILTER (WHERE approval_status = 'PENDING_APPROVAL') AS pending_approval_users,
+                    COUNT(*) FILTER (WHERE approval_status = 'APPROVED') AS approved_users,
+                    COUNT(*) FILTER (WHERE approval_status = 'REJECTED') AS rejected_users,
+                    COUNT(*) FILTER (WHERE approval_status = 'SUSPENDED') AS suspended_users
                 FROM users
                 """,
                 (rs, rowNum) -> new UserSummaryDto(
@@ -273,14 +311,53 @@ public class AdminAnalyticsService {
                         rs.getLong("purging_or_purged"),
                         rs.getLong("admin_users"),
                         rs.getLong("new_regs"),
-                        rs.getLong("active_in_period")),
+                        rs.getLong("active_in_period"),
+                        rs.getLong("pending_approval_users"),
+                        rs.getLong("approved_users"),
+                        rs.getLong("rejected_users"),
+                        rs.getLong("suspended_users")),
                 Timestamp.from(w.fromInstant()),
                 Timestamp.from(w.toInstantExclusive()),
                 Timestamp.from(w.fromInstant()),
                 Timestamp.from(w.toInstantExclusive()));
     }
 
+    private AdminUserStatusCountsDto queryUserStatusCounts() {
+        return jdbcTemplate.queryForObject("""
+                SELECT
+                    COUNT(*) AS all_users,
+                    COUNT(*) FILTER (WHERE approval_status = 'PENDING_APPROVAL') AS pending_approval,
+                    COUNT(*) FILTER (WHERE approval_status = 'APPROVED') AS approved,
+                    COUNT(*) FILTER (WHERE approval_status = 'REJECTED') AS rejected,
+                    COUNT(*) FILTER (WHERE approval_status = 'SUSPENDED') AS suspended
+                FROM users
+                """,
+                (rs, rowNum) -> new AdminUserStatusCountsDto(
+                        rs.getLong("all_users"),
+                        rs.getLong("pending_approval"),
+                        rs.getLong("approved"),
+                        rs.getLong("rejected"),
+                        rs.getLong("suspended")));
+    }
+
+    private PlatformBudgetDto queryPlatformBudget() {
+        return jdbcTemplate.queryForObject("""
+                SELECT
+                    p.max_platform_bytes,
+                    p.accounted_bytes,
+                    COALESCE((SELECT SUM(sq.max_quota_bytes) FROM storage_quotas sq), 0) AS allocated_quota_bytes
+                FROM platform_storage_config p
+                WHERE p.config_id = 1
+                """,
+                (rs, rowNum) -> new PlatformBudgetDto(
+                        rs.getLong("max_platform_bytes"),
+                        rs.getLong("accounted_bytes"),
+                        rs.getLong("allocated_quota_bytes"),
+                        80));
+    }
+
     private StorageSummaryDto queryStorageSummary() {
+        PlatformBudgetDto budget = queryPlatformBudget();
         return jdbcTemplate.queryForObject("""
                 SELECT
                     (SELECT COUNT(*) FROM files WHERE file_state = 'ACTIVE') AS active_files,
@@ -312,7 +389,9 @@ public class AdminAnalyticsService {
                             reserved,
                             logicalUsed,
                             rs.getLong("max_quota_bytes"),
-                            false);
+                            false,
+                            budget != null ? budget.maxPlatformBytes() : 0L,
+                            budget != null ? budget.accountedBytes() : logicalUsed);
                 });
     }
 
@@ -556,6 +635,19 @@ public class AdminAnalyticsService {
                 .replace("%", "\\%")
                 .replace("_", "\\_");
         return "%" + escaped + "%";
+    }
+
+    private static String normalizeStatusFilter(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String upper = raw.trim().toUpperCase(Locale.ROOT);
+        return switch (upper) {
+            case "ALL" -> null;
+            case "PENDING_APPROVAL", "APPROVED", "REJECTED", "SUSPENDED" -> upper;
+            default -> throw invalidParam(
+                    "Unsupported status filter. Use ALL, PENDING_APPROVAL, APPROVED, REJECTED, or SUSPENDED.");
+        };
     }
 
     private static ApiException invalidParam(String detail) {

@@ -111,10 +111,15 @@ class AuthController {
         }
     }
 
-    record LoginResponse(UUID userId, String email, String accountStatus, String role) {
+    record LoginResponse(UUID userId, String email, String accountStatus, String approvalStatus, String role) {
     }
 
-    record CurrentUserResponse(UUID userId, String email, String accountStatus, String role, Instant createdAt) {
+    record CurrentUserResponse(UUID userId,
+                               String email,
+                               String accountStatus,
+                               String approvalStatus,
+                               String role,
+                               Instant createdAt) {
     }
 
     @PostMapping("/login")
@@ -167,6 +172,30 @@ class AuthController {
         DatabaseUserDetailsService.DatabaseUserDetails details =
                 (DatabaseUserDetailsService.DatabaseUserDetails) authenticated.getPrincipal();
 
+        // Only reveal approval/suspension state strictly AFTER successful Argon2id credential verification.
+        if (details.approvalStatus() == ApprovalStatus.REJECTED) {
+            problemDetailFactory.writeResponse(
+                    httpRequest,
+                    httpResponse,
+                    HttpStatus.FORBIDDEN,
+                    "account-rejected",
+                    "Access Denied",
+                    "Your registration request was not approved by an administrator.",
+                    "ACCOUNT_REJECTED");
+            return null;
+        }
+        if (details.approvalStatus() == ApprovalStatus.SUSPENDED) {
+            problemDetailFactory.writeResponse(
+                    httpRequest,
+                    httpResponse,
+                    HttpStatus.FORBIDDEN,
+                    "account-suspended",
+                    "Account Suspended",
+                    "Your account has been suspended by an administrator. Access is currently restricted.",
+                    "ACCOUNT_SUSPENDED");
+            return null;
+        }
+
         // Store only the minimal safe principal with null credentials inside Spring Session JDBC.
         AuthenticatedUser safePrincipal = new AuthenticatedUser(details.userId(), details.email(), details.role());
         Authentication sessionAuth = UsernamePasswordAuthenticationToken.authenticated(
@@ -186,7 +215,11 @@ class AuthController {
         securityContextRepository.saveContext(context, httpRequest, httpResponse);
 
         return ResponseEntity.ok(new LoginResponse(
-                details.userId(), details.email(), AccountStatus.ACTIVE.name(), details.role().name()));
+                details.userId(),
+                details.email(),
+                AccountStatus.ACTIVE.name(),
+                details.approvalStatus().name(),
+                details.role().name()));
     }
 
     @GetMapping("/me")
@@ -204,7 +237,7 @@ class AuthController {
                     "UNAUTHORIZED");
             return null;
         }
-        var summary = authService.findActiveUserSummary(principal.userId());
+        var summary = authService.findSessionUserSummary(principal.userId());
         if (summary.isEmpty()) {
             SecurityContextHolder.clearContext();
             HttpSession session = httpRequest.getSession(false);
@@ -223,7 +256,7 @@ class AuthController {
         }
         RegisteredUser u = summary.get();
         return ResponseEntity.ok(new CurrentUserResponse(
-                u.userId(), u.email(), u.accountStatus(), u.role(), u.createdAt()));
+                u.userId(), u.email(), u.accountStatus(), u.approvalStatus(), u.role(), u.createdAt()));
     }
 
     @PostMapping("/logout")

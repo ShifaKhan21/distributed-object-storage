@@ -1,11 +1,15 @@
 package com.objectstorage.quota;
 
 import com.objectstorage.common.exception.ApiException;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -13,37 +17,86 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Quota application service managing default quota init, read-only usage summaries, and
- * atomic pessimistic-locked reservations/conversions/releases/bucket moves.
+ * Quota application service managing default quota init, read-only usage summaries,
+ * admin quota updates, and atomic pessimistic-locked reservations/conversions/releases/bucket moves.
  *
- * Always locks {@code storage_quotas} before mutating {@code quota_reservations} (fixed lock order).
+ * Fixed global lock order (deadlock-free across all callers):
+ * 1. User row in {@code storage_quotas} ({@code FOR UPDATE}).
+ * 2. Singleton {@code platform_storage_config} row ({@code config_id = 1 FOR UPDATE})
+ *    whenever total platform accounted bytes change.
+ * 3. Mutations on {@code quota_reservations}.
  */
 @Service
 public class QuotaService {
 
+    /** Conservative default platform budget: 7 GiB within a 10 GB cloud allowance. */
+    public static final long DEFAULT_PLATFORM_BUDGET_BYTES = 7L * 1024L * 1024L * 1024L;
+    public static final long MAX_CONFIGURABLE_QUOTA_BYTES = StorageQuotaEntity.MAX_CONFIGURABLE_QUOTA_BYTES;
+
     private final StorageQuotaRepository quotaRepository;
     private final QuotaReservationRepository reservationRepository;
+    private final JdbcTemplate jdbcTemplate;
     private final Clock clock;
+    private final long defaultQuotaBytes;
+    private final long configuredPlatformBudgetBytes;
 
     QuotaService(StorageQuotaRepository quotaRepository,
                  QuotaReservationRepository reservationRepository,
                  Clock clock) {
+        this(quotaRepository, reservationRepository, null, clock,
+                StorageQuotaEntity.DEFAULT_MAX_QUOTA_BYTES, DEFAULT_PLATFORM_BUDGET_BYTES);
+    }
+
+    @Autowired
+    QuotaService(StorageQuotaRepository quotaRepository,
+                 QuotaReservationRepository reservationRepository,
+                 JdbcTemplate jdbcTemplate,
+                 Clock clock,
+                 @Value("${app.quota.default-bytes:2147483648}") long defaultQuotaBytes,
+                 @Value("${app.quota.platform-budget-bytes:7516192768}") long configuredPlatformBudgetBytes) {
         this.quotaRepository = Objects.requireNonNull(quotaRepository, "quotaRepository must not be null");
         this.reservationRepository = Objects.requireNonNull(
                 reservationRepository, "reservationRepository must not be null");
+        this.jdbcTemplate = jdbcTemplate;
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
+        if (defaultQuotaBytes <= 0L) {
+            throw new IllegalArgumentException("app.quota.default-bytes must be positive");
+        }
+        if (configuredPlatformBudgetBytes <= 0L) {
+            throw new IllegalArgumentException("app.quota.platform-budget-bytes must be positive");
+        }
+        this.defaultQuotaBytes = defaultQuotaBytes;
+        this.configuredPlatformBudgetBytes = configuredPlatformBudgetBytes;
     }
 
     public record ReservationRef(UUID reservationId, long reservedBytes) {
     }
 
+    public record QuotaUpdateResult(
+            UUID userId,
+            long previousQuotaBytes,
+            long newQuotaBytes,
+            long usedBytes,
+            long reservedBytes,
+            long availableBytes
+    ) {
+    }
+
+    public record PlatformBudgetSnapshot(
+            long maxPlatformBytes,
+            long accountedBytes,
+            long allocatedQuotaBytes,
+            int warningThresholdPercent
+    ) {
+    }
+
     /**
-     * Queues a default 2 GiB quota record (zero usage across all five buckets) for the given user.
+     * Queues a default quota record (2 GiB unless overridden by {@code app.quota.default-bytes}).
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public long initializeDefaultQuota(UUID userId) {
         Objects.requireNonNull(userId, "userId must not be null");
-        StorageQuotaEntity quota = StorageQuotaEntity.initializeDefault(userId, clock.instant());
+        StorageQuotaEntity quota = StorageQuotaEntity.initialize(userId, defaultQuotaBytes, clock.instant());
         StorageQuotaEntity saved = quotaRepository.save(quota);
         return saved.getMaxQuotaBytes();
     }
@@ -70,8 +123,84 @@ public class QuotaService {
     }
 
     /**
-     * Atomically locks the user's quota row, validates capacity, reserves bytes, and inserts
-     * a HELD {@code quota_reservations} record linked to {@code uploadId}.
+     * Reads the current platform storage budget snapshot without write locks.
+     */
+    @Transactional(readOnly = true)
+    public PlatformBudgetSnapshot getPlatformBudgetSnapshot() {
+        if (jdbcTemplate == null) {
+            return new PlatformBudgetSnapshot(configuredPlatformBudgetBytes, 0L, 0L, 80);
+        }
+        PlatformBudgetSnapshot snap = jdbcTemplate.queryForObject("""
+                SELECT
+                    p.max_platform_bytes,
+                    p.accounted_bytes,
+                    COALESCE((SELECT SUM(sq.max_quota_bytes) FROM storage_quotas sq), 0) AS allocated_quota_bytes
+                FROM platform_storage_config p
+                WHERE p.config_id = 1
+                """,
+                (rs, rowNum) -> new PlatformBudgetSnapshot(
+                        rs.getLong("max_platform_bytes"),
+                        rs.getLong("accounted_bytes"),
+                        rs.getLong("allocated_quota_bytes"),
+                        80));
+        return snap != null ? snap : new PlatformBudgetSnapshot(configuredPlatformBudgetBytes, 0L, 0L, 80);
+    }
+
+    /**
+     * Updates a user's individual storage quota atomically while refusing values below
+     * currently accounted bytes (active + historical + recycle bin + pending cleanup + reserved).
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public QuotaUpdateResult updateUserQuota(UUID userId, long newMaxQuotaBytes) {
+        Objects.requireNonNull(userId, "userId must not be null");
+        if (newMaxQuotaBytes <= 0L || newMaxQuotaBytes > MAX_CONFIGURABLE_QUOTA_BYTES) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "invalid-quota",
+                    "Invalid Storage Quota",
+                    "Storage quota must be between 1 byte and 1 TiB.",
+                    "INVALID_QUOTA");
+        }
+        StorageQuotaEntity quota = lockQuota(userId);
+        long previousMax = quota.getMaxQuotaBytes();
+        long totalAccounted = quota.getTotalAccountedBytes();
+        if (newMaxQuotaBytes < totalAccounted) {
+            throw new ApiException(
+                    HttpStatus.UNPROCESSABLE_ENTITY,
+                    "quota-below-usage",
+                    "Quota Below Current Usage",
+                    "Storage quota cannot be reduced below currently used and reserved bytes ("
+                            + totalAccounted + " bytes).",
+                    "QUOTA_BELOW_USAGE");
+        }
+        quota.updateMaxQuotaBytes(newMaxQuotaBytes, monotonicNow(quota));
+        long reserved = quota.getReservedBytes();
+        long committed = Math.subtractExact(totalAccounted, reserved);
+        return new QuotaUpdateResult(
+                userId, previousMax, quota.getMaxQuotaBytes(), committed, reserved, quota.getAvailableBytes());
+    }
+
+    /**
+     * Atomically updates the configured platform budget ceiling on startup (preserving accounted bytes).
+     */
+    @Transactional
+    public void syncConfiguredPlatformBudget() {
+        if (jdbcTemplate == null) {
+            return;
+        }
+        jdbcTemplate.update("""
+                UPDATE platform_storage_config
+                SET max_platform_bytes = ?, updated_at = ?
+                WHERE config_id = 1 AND max_platform_bytes <> ?
+                """,
+                configuredPlatformBudgetBytes,
+                Timestamp.from(clock.instant().truncatedTo(ChronoUnit.MICROS)),
+                configuredPlatformBudgetBytes);
+    }
+
+    /**
+     * Atomically locks the user's quota row, validates per-user and platform-wide capacity,
+     * reserves bytes on both ledgers, and inserts a HELD {@code quota_reservations} record.
      * Caller must already have persisted the parent {@code upload_sessions} row in this tx.
      */
     @Transactional(propagation = Propagation.MANDATORY)
@@ -91,6 +220,7 @@ public class QuotaService {
                     "Available storage quota is insufficient for this upload.",
                     "QUOTA_EXCEEDED");
         }
+        reservePlatformBudgetOrThrow(bytes, now);
         quota.reserve(bytes, now);
         QuotaReservationEntity reservation =
                 QuotaReservationEntity.holdForUpload(userId, uploadId, bytes, now);
@@ -137,6 +267,7 @@ public class QuotaService {
             return false;
         }
         quota.releaseReservation(reservation.getReservedBytes(), now);
+        releasePlatformBudget(reservation.getReservedBytes(), now);
         return true;
     }
 
@@ -213,7 +344,9 @@ public class QuotaService {
             return;
         }
         StorageQuotaEntity quota = lockQuota(userId);
-        quota.releasePendingCleanup(bytes, monotonicNow(quota));
+        Instant now = monotonicNow(quota);
+        quota.releasePendingCleanup(bytes, now);
+        releasePlatformBudget(bytes, now);
     }
 
     /**
@@ -236,6 +369,7 @@ public class QuotaService {
                     "Available storage quota is insufficient to restore this version.",
                     "QUOTA_EXCEEDED");
         }
+        reservePlatformBudgetOrThrow(bytes, now);
         quota.reserve(bytes, now);
         QuotaReservationEntity reservation =
                 QuotaReservationEntity.holdForRestore(userId, sourceVersionId, bytes, now);
@@ -299,6 +433,7 @@ public class QuotaService {
             return false;
         }
         quota.releaseReservation(opt.get().getReservedBytes(), now);
+        releasePlatformBudget(opt.get().getReservedBytes(), now);
         return true;
     }
 
@@ -327,6 +462,51 @@ public class QuotaService {
         }
         StorageQuotaEntity quota = lockQuota(userId);
         quota.moveHistoricalToPendingCleanup(bytes, monotonicNow(quota));
+    }
+
+    private void reservePlatformBudgetOrThrow(long bytes, Instant now) {
+        if (jdbcTemplate == null) {
+            return;
+        }
+        long[] row = jdbcTemplate.queryForObject("""
+                SELECT max_platform_bytes, accounted_bytes
+                FROM platform_storage_config
+                WHERE config_id = 1
+                FOR UPDATE
+                """, (rs, rowNum) -> new long[]{rs.getLong(1), rs.getLong(2)});
+        if (row == null) {
+            throw new IllegalStateException("Singleton platform_storage_config row is missing");
+        }
+        long maxPlatform = row[0];
+        long accounted = row[1];
+        if (bytes > Math.max(0L, maxPlatform - accounted)) {
+            throw new ApiException(
+                    HttpStatus.UNPROCESSABLE_ENTITY,
+                    "platform-storage-limit-reached",
+                    "Platform Storage Limit Reached",
+                    "The platform storage budget is currently full. Please contact an administrator.",
+                    "PLATFORM_STORAGE_LIMIT_REACHED");
+        }
+        jdbcTemplate.update("""
+                UPDATE platform_storage_config
+                SET accounted_bytes = accounted_bytes + ?, updated_at = ?
+                WHERE config_id = 1
+                """, bytes, Timestamp.from(now));
+    }
+
+    private void releasePlatformBudget(long bytes, Instant now) {
+        if (jdbcTemplate == null || bytes <= 0L) {
+            return;
+        }
+        // Acquire the singleton lock consistently after storage_quotas.
+        jdbcTemplate.queryForObject(
+                "SELECT config_id FROM platform_storage_config WHERE config_id = 1 FOR UPDATE",
+                Integer.class);
+        jdbcTemplate.update("""
+                UPDATE platform_storage_config
+                SET accounted_bytes = GREATEST(0, accounted_bytes - ?), updated_at = ?
+                WHERE config_id = 1
+                """, bytes, Timestamp.from(now));
     }
 
     private StorageQuotaEntity lockQuota(UUID userId) {

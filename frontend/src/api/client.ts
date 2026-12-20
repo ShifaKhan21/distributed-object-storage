@@ -1,5 +1,5 @@
 import axios, { type InternalAxiosRequestConfig } from "axios";
-import { toApiClientError } from "@/lib/errors";
+import { type ApiClientError, toApiClientError } from "@/lib/errors";
 
 const MUTATING_METHODS = new Set(["post", "put", "patch", "delete"]);
 
@@ -8,7 +8,7 @@ let csrfHeaderName = "X-XSRF-TOKEN";
 let csrfToken: string | null = null;
 let csrfPromise: Promise<string> | null = null;
 
-type UnauthorizedHandler = () => void;
+type UnauthorizedHandler = (error?: ApiClientError) => void;
 let onUnauthorized: UnauthorizedHandler | null = null;
 
 export function setUnauthorizedHandler(handler: UnauthorizedHandler | null) {
@@ -85,7 +85,7 @@ apiClient.interceptors.response.use(
       !requestUrl.includes("/api/v1/auth/register") &&
       !requestUrl.includes("/api/v1/auth/me")
     ) {
-      onUnauthorized?.();
+      onUnauthorized?.(apiErr);
     }
 
     return Promise.reject(apiErr);

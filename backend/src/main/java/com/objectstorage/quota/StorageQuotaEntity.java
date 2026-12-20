@@ -39,6 +39,9 @@ class StorageQuotaEntity implements Persistable<UUID> {
     /** Approved default per-user storage limit: 2 GiB = 2,147,483,648 bytes (exact binary unit). */
     static final long DEFAULT_MAX_QUOTA_BYTES = 2L * 1024L * 1024L * 1024L;
 
+    /** Sanity ceiling for admin-configured per-user quota: 1 TiB. */
+    static final long MAX_CONFIGURABLE_QUOTA_BYTES = 1024L * 1024L * 1024L * 1024L;
+
     @Id
     @Column(name = "user_id", nullable = false, updatable = false)
     private UUID userId;
@@ -330,6 +333,27 @@ class StorageQuotaEntity implements Persistable<UUID> {
         }
         long nextPendingCleanup = Math.subtractExact(pendingCleanupBytes, bytes);
         applyBuckets(activeBytes, historicalBytes, recycleBinBytes, nextPendingCleanup, reservedBytes, ts);
+    }
+
+    /**
+     * Updates the user's storage quota limit. Refuses values below currently accounted bytes
+     * (active + historical + recycle bin + pending cleanup + reserved).
+     */
+    void updateMaxQuotaBytes(long newMaxQuotaBytes, Instant at) {
+        requirePositive(newMaxQuotaBytes, "newMaxQuotaBytes");
+        if (newMaxQuotaBytes > MAX_CONFIGURABLE_QUOTA_BYTES) {
+            throw new IllegalArgumentException(
+                    "newMaxQuotaBytes must not exceed " + MAX_CONFIGURABLE_QUOTA_BYTES);
+        }
+        Instant ts = validateTimestamp(at);
+        long totalAccounted = getTotalAccountedBytes();
+        if (newMaxQuotaBytes < totalAccounted) {
+            throw new IllegalStateException(
+                    "Cannot reduce quota below accounted usage: requested=" + newMaxQuotaBytes
+                            + ", accounted=" + totalAccounted);
+        }
+        this.maxQuotaBytes = newMaxQuotaBytes;
+        this.updatedAt = ts;
     }
 
     // --- Validation & Atomic State Commit ---

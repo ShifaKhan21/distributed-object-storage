@@ -16,16 +16,17 @@ import {
 } from "@/api/client";
 import { ApiClientError } from "@/lib/errors";
 import { fetchCurrentUser, loginUser, logoutUser, registerUser } from "./api";
-import type { AuthUser, CredentialsInput } from "./types";
+import type { AuthUser, CredentialsInput, RegisterResponse } from "./types";
 
 type AuthStatus = "loading" | "authenticated" | "unauthenticated";
 
 interface AuthContextValue {
   user: AuthUser | null;
   status: AuthStatus;
-  login: (input: CredentialsInput) => Promise<void>;
-  register: (input: CredentialsInput) => Promise<void>;
+  login: (input: CredentialsInput) => Promise<AuthUser>;
+  register: (input: CredentialsInput) => Promise<RegisterResponse>;
   logout: () => Promise<void>;
+  refreshUser: () => Promise<AuthUser | null>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -69,11 +70,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // Handle mid-session 401 expiration cleanly (never loop or keep stale cached data).
+  // Handle mid-session 401 expiration or immediate suspension revocation cleanly.
   useEffect(() => {
-    setUnauthorizedHandler(() => {
+    setUnauthorizedHandler((err) => {
       if (lastUserIdRef.current !== null) {
-        toast.info("Your session has expired. Please sign in again.");
+        if (err?.errorCode === "ACCOUNT_SUSPENDED") {
+          toast.error("Your account has been suspended by an administrator.");
+        } else if (err?.errorCode === "ACCOUNT_REJECTED") {
+          toast.error("Your registration request was not approved.");
+        } else {
+          toast.info("Your session has expired. Please sign in again.");
+        }
       }
       clearSessionState();
       clearCsrfToken();
@@ -83,7 +90,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [clearSessionState]);
 
   const login = useCallback(
-    async (input: CredentialsInput) => {
+    async (input: CredentialsInput): Promise<AuthUser> => {
       const result = await loginUser(input);
       // Session ID rotated and pre-login CSRF token invalidated — fetch fresh token immediately.
       clearCsrfToken();
@@ -96,13 +103,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(profile);
       lastUserIdRef.current = profile.userId;
       setStatus("authenticated");
+      return profile;
     },
     [queryClient]
   );
 
-  const register = useCallback(async (input: CredentialsInput) => {
-    await registerUser(input);
+  const register = useCallback(async (input: CredentialsInput): Promise<RegisterResponse> => {
+    return registerUser(input);
   }, []);
+
+  const refreshUser = useCallback(async (): Promise<AuthUser | null> => {
+    try {
+      const current = await fetchCurrentUser();
+      setUser(current);
+      lastUserIdRef.current = current.userId;
+      setStatus("authenticated");
+      return current;
+    } catch (err) {
+      if (err instanceof ApiClientError && err.status === 401) {
+        clearSessionState();
+        clearCsrfToken();
+        void refreshCsrfToken().catch(() => {});
+        return null;
+      }
+      throw err;
+    }
+  }, [clearSessionState]);
 
   const logout = useCallback(async () => {
     try {
@@ -117,7 +143,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [clearSessionState]);
 
   return (
-    <AuthContext.Provider value={{ user, status, login, register, logout }}>
+    <AuthContext.Provider value={{ user, status, login, register, logout, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );

@@ -62,7 +62,8 @@ class SessionValidationFilterTest {
 
         UUID userId = UUID.randomUUID();
         AuthService authService = mock(AuthService.class);
-        when(authService.findActiveRole(userId)).thenReturn(Optional.of(UserRole.USER));
+        when(authService.findSessionUserState(userId))
+                .thenReturn(Optional.of(new SessionUserState(AccountStatus.ACTIVE, ApprovalStatus.APPROVED, UserRole.USER)));
 
         ProblemDetailFactory factory = new ProblemDetailFactory(new ObjectMapper());
         SessionValidationFilter filter = new SessionValidationFilter(authService, mutableClock, factory);
@@ -111,7 +112,8 @@ class SessionValidationFilterTest {
         UUID userId = UUID.randomUUID();
         Clock fixedClock = Clock.fixed(Instant.parse("2026-12-20T06:00:00Z"), ZoneOffset.UTC);
         AuthService authService = mock(AuthService.class);
-        when(authService.findActiveRole(userId)).thenReturn(Optional.of(UserRole.USER));
+        when(authService.findSessionUserState(userId))
+                .thenReturn(Optional.of(new SessionUserState(AccountStatus.ACTIVE, ApprovalStatus.APPROVED, UserRole.USER)));
         SessionValidationFilter filter = new SessionValidationFilter(
                 authService, fixedClock, new ProblemDetailFactory(new ObjectMapper()));
 
@@ -142,7 +144,7 @@ class SessionValidationFilterTest {
         assertTrue(badTypeSession.isInvalid());
 
         // Account disabled mid-session -> fail closed (401 UNAUTHORIZED)
-        when(authService.findActiveRole(userId)).thenReturn(Optional.empty());
+        when(authService.findSessionUserState(userId)).thenReturn(Optional.empty());
         MockHttpSession disabledSession = new MockHttpSession();
         disabledSession.setAttribute(
                 SessionValidationFilter.ABSOLUTE_EXPIRES_AT_ATTR,
@@ -159,7 +161,8 @@ class SessionValidationFilterTest {
         assertTrue(disabledSession.isInvalid());
 
         // Role downgraded mid-session (ADMIN -> USER) -> fail closed (401 UNAUTHORIZED)
-        when(authService.findActiveRole(userId)).thenReturn(Optional.of(UserRole.USER));
+        when(authService.findSessionUserState(userId))
+                .thenReturn(Optional.of(new SessionUserState(AccountStatus.ACTIVE, ApprovalStatus.APPROVED, UserRole.USER)));
         MockHttpSession downgradedSession = new MockHttpSession();
         downgradedSession.setAttribute(
                 SessionValidationFilter.ABSOLUTE_EXPIRES_AT_ATTR,

@@ -41,9 +41,10 @@ class AdminAnalyticsController {
     @GetMapping("/users")
     ResponseEntity<AdminUserPageDto> users(
             @RequestParam(value = "q", required = false) String query,
+            @RequestParam(value = "status", defaultValue = "ALL") String status,
             @RequestParam(value = "page", defaultValue = "1") int page,
             @RequestParam(value = "size", defaultValue = "20") int size) {
-        return ResponseEntity.ok(service.listUsers(query, page, size));
+        return ResponseEntity.ok(service.listUsers(query, status, page, size));
     }
 
     @GetMapping("/storage")

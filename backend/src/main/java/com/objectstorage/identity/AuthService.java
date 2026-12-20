@@ -42,14 +42,24 @@ public class AuthService {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public RegisteredUser createUser(String rawEmail, EncodedPassword encodedPassword) {
+        return createUser(rawEmail, encodedPassword, ApprovalStatus.APPROVED);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public RegisteredUser createUser(String rawEmail,
+                                     EncodedPassword encodedPassword,
+                                     ApprovalStatus initialApprovalStatus) {
         Objects.requireNonNull(encodedPassword, "encodedPassword must not be null");
-        UserEntity user = UserEntity.createActive(rawEmail, encodedPassword.value(), clock.instant());
+        Objects.requireNonNull(initialApprovalStatus, "initialApprovalStatus must not be null");
+        UserEntity user = UserEntity.createActive(
+                rawEmail, encodedPassword.value(), initialApprovalStatus, clock.instant());
         try {
             UserEntity saved = userRepository.saveAndFlush(user);
             return new RegisteredUser(
                     saved.getUserId(),
                     saved.getEmail(),
                     saved.getAccountStatus().name(),
+                    saved.getApprovalStatus().name(),
                     saved.getRole().name(),
                     saved.getCreatedAt()
             );
@@ -64,8 +74,8 @@ public class AuthService {
     @Transactional(readOnly = true)
     public boolean isUserActive(UUID userId) {
         Objects.requireNonNull(userId, "userId must not be null");
-        return userRepository.findAccountStatusByUserId(userId)
-                .map(status -> status == AccountStatus.ACTIVE)
+        return userRepository.findSessionStateByUserId(userId)
+                .map(SessionUserState::isFullyActive)
                 .orElse(false);
     }
 
@@ -76,16 +86,47 @@ public class AuthService {
     }
 
     @Transactional(readOnly = true)
+    public Optional<SessionUserState> findSessionUserState(UUID userId) {
+        Objects.requireNonNull(userId, "userId must not be null");
+        return userRepository.findSessionStateByUserId(userId);
+    }
+
+    @Transactional(readOnly = true)
+    public long countPendingApprovals() {
+        return userRepository.countByApprovalStatus(ApprovalStatus.PENDING_APPROVAL);
+    }
+
+    @Transactional(readOnly = true)
     public Optional<RegisteredUser> findActiveUserSummary(UUID userId) {
         Objects.requireNonNull(userId, "userId must not be null");
         return userRepository.findById(userId)
-                .filter(u -> u.getAccountStatus() == AccountStatus.ACTIVE)
-                .map(u -> new RegisteredUser(
-                        u.getUserId(),
-                        u.getEmail(),
-                        u.getAccountStatus().name(),
-                        u.getRole().name(),
-                        u.getCreatedAt()));
+                .filter(u -> u.getAccountStatus() == AccountStatus.ACTIVE
+                        && u.getApprovalStatus() == ApprovalStatus.APPROVED)
+                .map(this::toRegisteredUser);
+    }
+
+    /**
+     * Returns summary for an authenticated session belonging to either an APPROVED or
+     * PENDING_APPROVAL active account (never REJECTED, SUSPENDED, DISABLED, or PURGED).
+     */
+    @Transactional(readOnly = true)
+    public Optional<RegisteredUser> findSessionUserSummary(UUID userId) {
+        Objects.requireNonNull(userId, "userId must not be null");
+        return userRepository.findById(userId)
+                .filter(u -> u.getAccountStatus() == AccountStatus.ACTIVE
+                        && (u.getApprovalStatus() == ApprovalStatus.APPROVED
+                                || u.getApprovalStatus() == ApprovalStatus.PENDING_APPROVAL))
+                .map(this::toRegisteredUser);
+    }
+
+    private RegisteredUser toRegisteredUser(UserEntity u) {
+        return new RegisteredUser(
+                u.getUserId(),
+                u.getEmail(),
+                u.getAccountStatus().name(),
+                u.getApprovalStatus().name(),
+                u.getRole().name(),
+                u.getCreatedAt());
     }
 
     private static boolean isDuplicateEmailViolation(Throwable ex) {

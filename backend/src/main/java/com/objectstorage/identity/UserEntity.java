@@ -54,6 +54,13 @@ class UserEntity implements Persistable<UUID> {
     @Column(name = "role", nullable = false)
     private UserRole role;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "approval_status", nullable = false)
+    private ApprovalStatus approvalStatus;
+
+    @Column(name = "approval_updated_at")
+    private Instant approvalUpdatedAt;
+
     @Column(name = "disabled_at")
     private Instant disabledAt;
 
@@ -74,12 +81,14 @@ class UserEntity implements Persistable<UUID> {
         // Required by JPA specification for reflective instantiation and proxies.
     }
 
-    private UserEntity(UUID userId, String email, String passwordHash, Instant createdAt) {
+    private UserEntity(UUID userId, String email, String passwordHash, ApprovalStatus approvalStatus, Instant createdAt) {
         this.userId = Objects.requireNonNull(userId, "userId must not be null");
         this.email = email;
         this.passwordHash = passwordHash;
         this.accountStatus = AccountStatus.ACTIVE;
         this.role = UserRole.USER;
+        this.approvalStatus = Objects.requireNonNull(approvalStatus, "approvalStatus must not be null");
+        this.approvalUpdatedAt = approvalStatus == ApprovalStatus.PENDING_APPROVAL ? createdAt : null;
         this.disabledAt = null;
         this.purgeAfter = null;
         this.createdAt = createdAt;
@@ -89,13 +98,24 @@ class UserEntity implements Persistable<UUID> {
 
     /**
      * Creates a valid new {@link AccountStatus#ACTIVE} user with an application-generated UUIDv4.
-     * Receives an already-encoded password hash (hashing belongs to the future identity service).
+     * Defaults to {@link ApprovalStatus#APPROVED} for backward compatibility.
      */
     static UserEntity createActive(String rawEmail, String encodedPasswordHash, Instant createdAt) {
+        return createActive(rawEmail, encodedPasswordHash, ApprovalStatus.APPROVED, createdAt);
+    }
+
+    /**
+     * Creates a valid new {@link AccountStatus#ACTIVE} user with the specified initial approval state.
+     * Always assigns {@link UserRole#USER} — public registration can never escalate role.
+     */
+    static UserEntity createActive(String rawEmail,
+                                   String encodedPasswordHash,
+                                   ApprovalStatus initialApprovalStatus,
+                                   Instant createdAt) {
         String normalizedEmail = normalizeEmail(rawEmail);
         String validHash = validatePasswordHash(encodedPasswordHash);
         Instant ts = truncateToMicros(createdAt, "createdAt");
-        return new UserEntity(UUID.randomUUID(), normalizedEmail, validHash, ts);
+        return new UserEntity(UUID.randomUUID(), normalizedEmail, validHash, initialApprovalStatus, ts);
     }
 
     static String normalizeEmail(String rawEmail) {
@@ -247,12 +267,77 @@ class UserEntity implements Persistable<UUID> {
         this.updatedAt = ts;
     }
 
+    void approve(Instant at) {
+        if (this.accountStatus != AccountStatus.ACTIVE) {
+            throw new IllegalStateException("Only ACTIVE accounts can be approved");
+        }
+        if (this.approvalStatus != ApprovalStatus.PENDING_APPROVAL) {
+            throw new IllegalStateException("Only PENDING_APPROVAL accounts can be approved; current=" + this.approvalStatus);
+        }
+        Instant ts = monotonicTimestamp(at);
+        this.approvalStatus = ApprovalStatus.APPROVED;
+        this.approvalUpdatedAt = ts;
+        this.updatedAt = ts;
+    }
+
+    void reject(Instant at) {
+        if (this.accountStatus != AccountStatus.ACTIVE) {
+            throw new IllegalStateException("Only ACTIVE accounts can be rejected");
+        }
+        if (this.approvalStatus != ApprovalStatus.PENDING_APPROVAL) {
+            throw new IllegalStateException("Only PENDING_APPROVAL accounts can be rejected; current=" + this.approvalStatus);
+        }
+        Instant ts = monotonicTimestamp(at);
+        this.approvalStatus = ApprovalStatus.REJECTED;
+        this.approvalUpdatedAt = ts;
+        this.updatedAt = ts;
+    }
+
+    void suspend(Instant at) {
+        if (this.accountStatus != AccountStatus.ACTIVE) {
+            throw new IllegalStateException("Only ACTIVE accounts can be suspended");
+        }
+        if (this.approvalStatus == ApprovalStatus.REJECTED) {
+            throw new IllegalStateException("REJECTED accounts cannot be suspended");
+        }
+        Instant ts = monotonicTimestamp(at);
+        this.approvalStatus = ApprovalStatus.SUSPENDED;
+        this.approvalUpdatedAt = ts;
+        this.updatedAt = ts;
+    }
+
+    void reactivate(Instant at) {
+        if (this.accountStatus != AccountStatus.ACTIVE) {
+            throw new IllegalStateException("Only ACTIVE accounts can be reactivated");
+        }
+        if (this.approvalStatus != ApprovalStatus.SUSPENDED) {
+            throw new IllegalStateException("Only SUSPENDED accounts can be reactivated; current=" + this.approvalStatus);
+        }
+        Instant ts = monotonicTimestamp(at);
+        this.approvalStatus = ApprovalStatus.APPROVED;
+        this.approvalUpdatedAt = ts;
+        this.updatedAt = ts;
+    }
+
+    private Instant monotonicTimestamp(Instant at) {
+        Instant ts = truncateToMicros(at, "updatedAt");
+        return ts.isBefore(this.updatedAt) ? this.updatedAt : ts;
+    }
+
     AccountStatus getAccountStatus() {
         return accountStatus;
     }
 
     UserRole getRole() {
         return role;
+    }
+
+    ApprovalStatus getApprovalStatus() {
+        return approvalStatus;
+    }
+
+    Instant getApprovalUpdatedAt() {
+        return approvalUpdatedAt;
     }
 
     Instant getDisabledAt() {
@@ -301,6 +386,7 @@ class UserEntity implements Persistable<UUID> {
     @Override
     public String toString() {
         // Never expose passwordHash or email in logs/debugging output.
-        return "UserEntity{userId=" + userId + ", accountStatus=" + accountStatus + ", role=" + role + "}";
+        return "UserEntity{userId=" + userId + ", accountStatus=" + accountStatus
+                + ", approvalStatus=" + approvalStatus + ", role=" + role + "}";
     }
 }

@@ -313,6 +313,7 @@ public class ShareService {
                     sl.revoked_at,
                     sl.expires_at,
                     u.account_status,
+                    u.approval_status,
                     f.file_id,
                     f.display_name,
                     f.file_state,
@@ -332,6 +333,7 @@ public class ShareService {
                         rs.getTimestamp("revoked_at"),
                         rs.getTimestamp("expires_at").toInstant(),
                         rs.getString("account_status"),
+                        rs.getString("approval_status"),
                         rs.getObject("file_id", UUID.class),
                         rs.getString("display_name"),
                         rs.getString("file_state"),
@@ -349,9 +351,9 @@ public class ShareService {
         Object[] r = rows.get(0);
         boolean revoked = r[1] != null;
         Instant expiresAt = (Instant) r[2];
-        boolean ownerActive = "ACTIVE".equals(r[3]);
-        boolean fileActive = "ACTIVE".equals(r[6]);
-        String verState = (String) r[11];
+        boolean ownerActive = "ACTIVE".equals(r[3]) && "APPROVED".equals(r[4]);
+        boolean fileActive = "ACTIVE".equals(r[7]);
+        String verState = (String) r[12];
         // A SUPERSEDED but still retained version REMAINS accessible through its valid pinned link!
         boolean versionRetained = "ACTIVE".equals(verState) || "SUPERSEDED".equals(verState);
 
@@ -360,8 +362,8 @@ public class ShareService {
         }
 
         return new PublicDownloadTarget(
-                (UUID) r[0], (UUID) r[4], (UUID) r[7], (String) r[5],
-                (String) r[8], (String) r[9], (Long) r[10]);
+                (UUID) r[0], (UUID) r[5], (UUID) r[8], (String) r[6],
+                (String) r[9], (String) r[10], (Long) r[11]);
     }
 
     private static Duration parseExpiry(String raw) {

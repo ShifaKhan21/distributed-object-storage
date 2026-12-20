@@ -10,8 +10,17 @@ export interface AdminDateFilter {
 }
 
 export function StatusBadge({ status }: { status: string }) {
-  if (status === "UP" || status === "ACTIVE") {
-    return <Badge variant="success">{status}</Badge>;
+  if (status === "UP" || status === "ACTIVE" || status === "APPROVED") {
+    return <Badge variant="success">{status === "APPROVED" ? "Approved" : status}</Badge>;
+  }
+  if (status === "PENDING_APPROVAL") {
+    return <Badge variant="warning">Pending</Badge>;
+  }
+  if (status === "SUSPENDED") {
+    return <Badge variant="warning">Suspended</Badge>;
+  }
+  if (status === "REJECTED") {
+    return <Badge variant="destructive">Rejected</Badge>;
   }
   if (status === "DEGRADED" || status === "DISABLED" || status === "SOFT_DELETED") {
     return <Badge variant="warning">{status}</Badge>;

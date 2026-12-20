@@ -1,13 +1,14 @@
 package com.objectstorage;
 
+import com.objectstorage.identity.ApprovalStatus;
 import com.objectstorage.identity.AuthService;
 import com.objectstorage.identity.DuplicateEmailException;
 import com.objectstorage.identity.EncodedPassword;
 import com.objectstorage.identity.RegisteredUser;
 import com.objectstorage.quota.QuotaService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -41,8 +42,12 @@ class RegistrationCoordinatorTest {
     @Mock
     private QuotaService quotaService;
 
-    @InjectMocks
     private RegistrationCoordinator registrationCoordinator;
+
+    @BeforeEach
+    void setUp() {
+        registrationCoordinator = new RegistrationCoordinator(authService, quotaService, false);
+    }
 
     @Test
     void shouldCoordinateUserCreationAndSingleQuotaInitialization() {
@@ -51,7 +56,7 @@ class RegistrationCoordinatorTest {
         RegistrationCommand command = new RegistrationCommand("Alice@Example.com", encoded);
         RegisteredUser created = new RegisteredUser(userId, "alice@example.com", "ACTIVE", FIXED_TIME);
 
-        when(authService.createUser("Alice@Example.com", encoded)).thenReturn(created);
+        when(authService.createUser("Alice@Example.com", encoded, ApprovalStatus.APPROVED)).thenReturn(created);
         when(quotaService.initializeDefaultQuota(userId)).thenReturn(TWO_GIB);
 
         RegistrationResult result = registrationCoordinator.register(command);
@@ -59,11 +64,31 @@ class RegistrationCoordinatorTest {
         assertEquals(userId, result.userId());
         assertEquals("alice@example.com", result.email());
         assertEquals("ACTIVE", result.accountStatus());
+        assertEquals("APPROVED", result.approvalStatus());
         assertEquals(TWO_GIB, result.maxQuotaBytes());
         assertEquals(FIXED_TIME, result.createdAt());
 
-        verify(authService).createUser("Alice@Example.com", encoded);
+        verify(authService).createUser("Alice@Example.com", encoded, ApprovalStatus.APPROVED);
         verify(quotaService).initializeDefaultQuota(userId);
+    }
+
+    @Test
+    void shouldCreatePendingUserWhenApprovalModeIsRequired() {
+        RegistrationCoordinator approvalCoordinator =
+                new RegistrationCoordinator(authService, quotaService, true);
+        UUID userId = UUID.randomUUID();
+        EncodedPassword encoded = new EncodedPassword(DUMMY_HASH);
+        RegistrationCommand command = new RegistrationCommand("pending@example.com", encoded);
+        RegisteredUser created = new RegisteredUser(
+                userId, "pending@example.com", "ACTIVE", ApprovalStatus.PENDING_APPROVAL.name(), "USER", FIXED_TIME);
+
+        when(authService.createUser("pending@example.com", encoded, ApprovalStatus.PENDING_APPROVAL))
+                .thenReturn(created);
+        when(quotaService.initializeDefaultQuota(userId)).thenReturn(TWO_GIB);
+
+        RegistrationResult result = approvalCoordinator.register(command);
+        assertEquals("PENDING_APPROVAL", result.approvalStatus());
+        verify(authService).createUser("pending@example.com", encoded, ApprovalStatus.PENDING_APPROVAL);
     }
 
     @Test
@@ -71,7 +96,7 @@ class RegistrationCoordinatorTest {
         EncodedPassword encoded = new EncodedPassword(DUMMY_HASH);
         RegistrationCommand command = new RegistrationCommand("dup@example.com", encoded);
 
-        when(authService.createUser("dup@example.com", encoded))
+        when(authService.createUser("dup@example.com", encoded, ApprovalStatus.APPROVED))
                 .thenThrow(new DuplicateEmailException(new RuntimeException("unique violation")));
 
         assertThrows(DuplicateEmailException.class, () -> registrationCoordinator.register(command));
@@ -85,7 +110,7 @@ class RegistrationCoordinatorTest {
         RegistrationCommand command = new RegistrationCommand("fail@example.com", encoded);
         RegisteredUser created = new RegisteredUser(userId, "fail@example.com", "ACTIVE", FIXED_TIME);
 
-        when(authService.createUser("fail@example.com", encoded)).thenReturn(created);
+        when(authService.createUser("fail@example.com", encoded, ApprovalStatus.APPROVED)).thenReturn(created);
         when(quotaService.initializeDefaultQuota(userId))
                 .thenThrow(new IllegalStateException("quota init failed"));
 

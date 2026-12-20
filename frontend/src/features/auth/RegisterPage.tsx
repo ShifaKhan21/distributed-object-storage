@@ -50,9 +50,17 @@ export function RegisterPage() {
 
     setSubmitting(true);
     try {
-      await register({ email: trimmedEmail, password });
-      toast.success("Account created. Please sign in to continue.");
-      navigate("/login", { replace: true, state: { email: trimmedEmail } });
+      const created = await register({ email: trimmedEmail, password });
+      if (created.approvalStatus === "PENDING_APPROVAL") {
+        toast.success("Registration submitted for administrator approval.");
+        navigate("/pending-approval", {
+          replace: true,
+          state: { email: created.email, justRegistered: true },
+        });
+      } else {
+        toast.success("Account created. Please sign in to continue.");
+        navigate("/login", { replace: true, state: { email: created.email } });
+      }
     } catch (err) {
       const apiErr = err instanceof ApiClientError ? err : toApiClientError(err);
       if (apiErr.fieldErrors.length > 0) {
@@ -72,7 +80,7 @@ export function RegisterPage() {
   return (
     <AuthLayout
       title="Create your Vaultora account"
-      subtitle="Get 2 GiB of private, integrity-verified object storage."
+      subtitle="Private, integrity-verified cloud object storage."
     >
       <form onSubmit={handleSubmit} className="space-y-4" noValidate>
         {errorMessage && (

@@ -11,7 +11,11 @@ public record RegistrationResult(
         UUID userId,
         String email,
         String accountStatus,
+        String approvalStatus,
         long maxQuotaBytes,
         Instant createdAt
 ) {
+    public RegistrationResult(UUID userId, String email, String accountStatus, long maxQuotaBytes, Instant createdAt) {
+        this(userId, email, accountStatus, "APPROVED", maxQuotaBytes, createdAt);
+    }
 }

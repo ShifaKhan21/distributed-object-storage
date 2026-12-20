@@ -1,6 +1,8 @@
 package com.objectstorage;
 
+import com.objectstorage.common.exception.ApiException;
 import com.objectstorage.common.exception.RateLimitExceededException;
+import com.objectstorage.identity.AuthService;
 import com.objectstorage.identity.InMemoryRateLimiter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -8,6 +10,8 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -24,9 +28,9 @@ import java.util.UUID;
 /**
  * Public user registration REST endpoint ({@code POST /api/v1/auth/register}).
  *
- * Uses explicit public DTOs (never binds {@link RegistrationCommand} or {@code EncodedPassword}),
- * applies bounded IP rate limiting and Bean Validation BEFORE Argon2id hashing, and does NOT
- * automatically authenticate the caller.
+ * Uses explicit public DTOs (never binds {@link RegistrationCommand}, {@code EncodedPassword},
+ * role, approval state, or quota), applies bounded IP rate limiting, pending-account queue cap,
+ * and Bean Validation BEFORE Argon2id hashing, and does NOT automatically authenticate the caller.
  */
 @RestController
 @RequestMapping("/api/v1/auth")
@@ -34,14 +38,36 @@ class RegistrationController {
 
     static final int REGISTER_MAX_ATTEMPTS_PER_WINDOW = 10;
     static final Duration REGISTER_WINDOW = Duration.ofMinutes(15);
+    static final long DEFAULT_MAX_PENDING_ACCOUNTS = 500L;
 
     private final RegistrationService registrationService;
     private final InMemoryRateLimiter rateLimiter;
+    private final AuthService authService;
+    private final boolean registrationEnabled;
+    private final boolean approvalRequired;
+    private final long maxPendingAccounts;
 
     RegistrationController(RegistrationService registrationService, InMemoryRateLimiter rateLimiter) {
+        this(registrationService, rateLimiter, null, true, false, DEFAULT_MAX_PENDING_ACCOUNTS);
+    }
+
+    @Autowired
+    RegistrationController(RegistrationService registrationService,
+                           InMemoryRateLimiter rateLimiter,
+                           AuthService authService,
+                           @Value("${app.registration.enabled:true}") boolean registrationEnabled,
+                           @Value("${app.registration.approval-required:false}") boolean approvalRequired,
+                           @Value("${app.registration.max-pending-accounts:500}") long maxPendingAccounts) {
         this.registrationService = Objects.requireNonNull(
                 registrationService, "registrationService must not be null");
         this.rateLimiter = Objects.requireNonNull(rateLimiter, "rateLimiter must not be null");
+        this.authService = authService;
+        this.registrationEnabled = registrationEnabled;
+        this.approvalRequired = approvalRequired;
+        if (maxPendingAccounts <= 0L) {
+            throw new IllegalArgumentException("app.registration.max-pending-accounts must be positive");
+        }
+        this.maxPendingAccounts = maxPendingAccounts;
     }
 
     /**
@@ -75,6 +101,7 @@ class RegistrationController {
             UUID userId,
             String email,
             String accountStatus,
+            String approvalStatus,
             Instant createdAt
     ) {
     }
@@ -82,12 +109,30 @@ class RegistrationController {
     @PostMapping("/register")
     ResponseEntity<RegisterResponse> register(@Valid @RequestBody RegisterRequest request,
                                               HttpServletRequest httpRequest) {
+        if (!registrationEnabled) {
+            throw new ApiException(
+                    HttpStatus.FORBIDDEN,
+                    "registration-disabled",
+                    "Registration Disabled",
+                    "Public registration is disabled in this environment.",
+                    "REGISTRATION_DISABLED");
+        }
         // Use remoteAddr directly — never blindly trust client-supplied X-Forwarded-For headers.
         String rateKey = "register:ip:" + httpRequest.getRemoteAddr();
         InMemoryRateLimiter.RateLimitDecision decision = rateLimiter.tryConsume(
                 rateKey, REGISTER_MAX_ATTEMPTS_PER_WINDOW, REGISTER_WINDOW);
         if (!decision.allowed()) {
             throw new RateLimitExceededException(decision.retryAfterSeconds());
+        }
+
+        // Prevent unbounded pending-account creation when administrator approval mode is enabled.
+        if (approvalRequired && authService != null && authService.countPendingApprovals() >= maxPendingAccounts) {
+            throw new ApiException(
+                    HttpStatus.TOO_MANY_REQUESTS,
+                    "registration-queue-full",
+                    "Registration Temporarily Paused",
+                    "The pending registration queue is currently full. Please try again later.",
+                    "REGISTRATION_QUEUE_FULL");
         }
 
         RegistrationResult result = registrationService.register(
@@ -97,6 +142,7 @@ class RegistrationController {
                         result.userId(),
                         result.email(),
                         result.accountStatus(),
+                        result.approvalStatus(),
                         result.createdAt()));
     }
 }

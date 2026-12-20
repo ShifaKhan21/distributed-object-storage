@@ -24,7 +24,19 @@ public final class AdminAnalyticsDtos {
             long purgingOrPurgedUsers,
             long adminUsers,
             long newRegistrationsInPeriod,
-            long activeUsersInPeriod
+            long activeUsersInPeriod,
+            long pendingApprovalUsers,
+            long approvedUsers,
+            long rejectedUsers,
+            long suspendedUsers
+    ) {
+    }
+
+    public record PlatformBudgetDto(
+            long maxPlatformBytes,
+            long accountedBytes,
+            long allocatedQuotaBytes,
+            int warningThresholdPercent
     ) {
     }
 
@@ -39,7 +51,9 @@ public final class AdminAnalyticsDtos {
             long reservedBytes,
             long totalLogicalUsedBytes,
             long totalAllocatedQuotaBytes,
-            boolean physicalDiskCapacityAvailable
+            boolean physicalDiskCapacityAvailable,
+            long platformBudgetBytes,
+            long platformAccountedBytes
     ) {
     }
 
@@ -151,17 +165,56 @@ public final class AdminAnalyticsDtos {
             UUID userId,
             String email,
             String accountStatus,
+            String approvalStatus,
+            Instant approvalUpdatedAt,
             String role,
             Instant createdAt,
             long activeFileCount,
             long usedBytes,
             long reservedBytes,
-            long maxQuotaBytes
+            long maxQuotaBytes,
+            long availableBytes
+    ) {
+    }
+
+    public record AdminUserStatusCountsDto(
+            long all,
+            long pendingApproval,
+            long approved,
+            long rejected,
+            long suspended
     ) {
     }
 
     public record AdminUserPageDto(
             List<AdminUserRowDto> items,
+            int page,
+            int size,
+            long totalItems,
+            int totalPages,
+            AdminUserStatusCountsDto counts,
+            PlatformBudgetDto platformBudget
+    ) {
+    }
+
+    public record AdminAuditLogItemDto(
+            UUID auditId,
+            UUID actorUserId,
+            String actorEmail,
+            UUID targetUserId,
+            String targetEmail,
+            String actionType,
+            String previousState,
+            String newState,
+            Long previousQuotaBytes,
+            Long newQuotaBytes,
+            String reason,
+            Instant createdAt
+    ) {
+    }
+
+    public record AdminAuditLogPageDto(
+            List<AdminAuditLogItemDto> items,
             int page,
             int size,
             long totalItems,

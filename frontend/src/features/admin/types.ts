@@ -15,6 +15,17 @@ export interface UserSummary {
   adminUsers: number;
   newRegistrationsInPeriod: number;
   activeUsersInPeriod: number;
+  pendingApprovalUsers: number;
+  approvedUsers: number;
+  rejectedUsers: number;
+  suspendedUsers: number;
+}
+
+export interface PlatformBudget {
+  maxPlatformBytes: number;
+  accountedBytes: number;
+  allocatedQuotaBytes: number;
+  warningThresholdPercent: number;
 }
 
 export interface StorageSummary {
@@ -29,6 +40,8 @@ export interface StorageSummary {
   totalLogicalUsedBytes: number;
   totalAllocatedQuotaBytes: number;
   physicalDiskCapacityAvailable: boolean;
+  platformBudgetBytes: number;
+  platformAccountedBytes: number;
 }
 
 export interface FileCategoryBreakdown {
@@ -125,20 +138,96 @@ export interface AdminOverview {
   health: SystemHealth;
 }
 
+export type ApprovalStatusFilter =
+  | "ALL"
+  | "PENDING_APPROVAL"
+  | "APPROVED"
+  | "REJECTED"
+  | "SUSPENDED";
+
 export interface AdminUserRow {
   userId: string;
   email: string;
   accountStatus: string;
+  approvalStatus: "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "SUSPENDED" | string;
+  approvalUpdatedAt: string | null;
   role: string;
   createdAt: string;
   activeFileCount: number;
   usedBytes: number;
   reservedBytes: number;
   maxQuotaBytes: number;
+  availableBytes: number;
+}
+
+export interface AdminUserStatusCounts {
+  all: number;
+  pendingApproval: number;
+  approved: number;
+  rejected: number;
+  suspended: number;
 }
 
 export interface AdminUserPage {
   items: AdminUserRow[];
+  page: number;
+  size: number;
+  totalItems: number;
+  totalPages: number;
+  counts: AdminUserStatusCounts;
+  platformBudget: PlatformBudget;
+}
+
+export interface UserActionResult {
+  userId: string;
+  email: string;
+  previousApprovalStatus: string;
+  approvalStatus: string;
+  changed: boolean;
+  sessionsInvalidated: number;
+  sharesRevoked: number;
+  uploadsCancelled: number;
+}
+
+export interface BulkApproveItemFailure {
+  userId: string;
+  code: string;
+  message: string;
+}
+
+export interface BulkApproveResult {
+  requestedCount: number;
+  approvedCount: number;
+  skippedCount: number;
+  failedItems: BulkApproveItemFailure[];
+}
+
+export interface QuotaUpdateResult {
+  userId: string;
+  previousQuotaBytes: number;
+  newQuotaBytes: number;
+  usedBytes: number;
+  reservedBytes: number;
+  availableBytes: number;
+}
+
+export interface AdminAuditLogItem {
+  auditId: string;
+  actorUserId: string;
+  actorEmail: string;
+  targetUserId: string;
+  targetEmail: string;
+  actionType: string;
+  previousState: string | null;
+  newState: string | null;
+  previousQuotaBytes: number | null;
+  newQuotaBytes: number | null;
+  reason: string | null;
+  createdAt: string;
+}
+
+export interface AdminAuditLogPage {
+  items: AdminAuditLogItem[];
   page: number;
   size: number;
   totalItems: number;

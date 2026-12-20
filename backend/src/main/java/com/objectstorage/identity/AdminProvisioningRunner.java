@@ -61,6 +61,11 @@ class AdminProvisioningRunner implements ApplicationRunner {
             log.warn("Admin bootstrap skipped: target account is not ACTIVE (userId={}).", user.getUserId());
             return;
         }
+        if (user.getApprovalStatus() != ApprovalStatus.APPROVED) {
+            log.warn("Admin bootstrap skipped: target account is not APPROVED (userId={}, approvalStatus={}).",
+                    user.getUserId(), user.getApprovalStatus());
+            return;
+        }
         if (user.getRole() == UserRole.ADMIN) {
             log.info("Admin bootstrap no-op: account already has ADMIN role (userId={}).", user.getUserId());
             return;

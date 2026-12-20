@@ -26,6 +26,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { useQuery } from "@tanstack/react-query";
+import { ADMIN_QUERY_KEY, fetchAdminPendingCount } from "@/features/admin/api";
 import { useAuth } from "@/features/auth/AuthContext";
 import { QuotaCard } from "@/features/quota/QuotaCard";
 import { useUploads } from "@/features/uploads/UploadContext";
@@ -43,6 +45,7 @@ function getPageTitle(pathname: string): string {
   if (pathname.startsWith("/admin/users")) return "Administration / Users";
   if (pathname.startsWith("/admin/storage")) return "Administration / Storage";
   if (pathname.startsWith("/admin/transfers")) return "Administration / Transfers";
+  if (pathname.startsWith("/admin/audit")) return "Administration / Audit History";
   if (pathname.startsWith("/admin/health")) return "Administration / System Health";
   if (pathname.startsWith("/admin")) return "Administration / Overview";
   return "Vaultora";
@@ -60,6 +63,14 @@ function SidebarContent({
   const { user, logout } = useAuth();
   const { hasActiveUploads, items, resumableSessions, setDrawerOpen } = useUploads();
   const [loggingOut, setLoggingOut] = useState(false);
+
+  const { data: pendingData } = useQuery({
+    queryKey: [...ADMIN_QUERY_KEY, "pending-count"],
+    queryFn: fetchAdminPendingCount,
+    enabled: user?.role === "ADMIN",
+    refetchInterval: 30_000,
+  });
+  const pendingApprovals = pendingData?.pendingCount ?? 0;
 
   const initials = user?.email ? user.email.slice(0, 2).toUpperCase() : "VT";
   const uploadCount = items.length + (items.length === 0 ? resumableSessions.length : 0);
@@ -211,7 +222,19 @@ function SidebarContent({
                     <span aria-hidden="true" className="absolute left-0 top-2 bottom-2 w-0.5 rounded-r bg-brand-rose" />
                   )}
                   <ShieldCheck className={cn("h-4 w-4 shrink-0", isActive ? "text-sidebar-foreground" : "text-brand-rose")} strokeWidth={1.75} />
-                  {!collapsed && <span>Overview</span>}
+                  {!collapsed && (
+                    <>
+                      <span className="flex-1">Overview</span>
+                      {pendingApprovals > 0 && (
+                        <span
+                          aria-label={`${pendingApprovals} pending approvals`}
+                          className="rounded-md bg-brand-rose/25 px-1.5 py-0.5 text-[10px] font-mono font-semibold tabular-nums text-sidebar-foreground"
+                        >
+                          {pendingApprovals}
+                        </span>
+                      )}
+                    </>
+                  )}
                 </>
               )}
             </NavLink>
